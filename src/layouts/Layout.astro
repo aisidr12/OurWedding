@@ -1,0 +1,102 @@
+---
+import '../styles/global.css';
+import { wedding } from '../config';
+
+interface Props {
+  title?: string;
+  showFooter?: boolean;
+}
+const { title = `${wedding.couple} · Lista de bodas`, showFooter = true } = Astro.props;
+
+const events = [
+  { label: 'Ceremonia', data: wedding.ceremony },
+  { label: 'Celebración', data: wedding.celebration },
+];
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{title}</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💍</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Jost:wght@300;400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="min-h-screen">
+    <slot />
+
+    {
+      showFooter && (
+        <footer class="mt-24 border-t border-line bg-paper">
+          <div class="mx-auto max-w-5xl px-4 py-14 text-center sm:px-6">
+            <p class="font-serif text-3xl">{wedding.couple}</p>
+            <p class="mt-1 text-sm uppercase tracking-[0.25em] text-gold">{wedding.dateLabel}</p>
+
+            <div class="mx-auto mt-10 grid max-w-2xl gap-6 sm:grid-cols-2">
+              {events.map(({ label, data }) => (
+                <div class="card p-6">
+                  <p class="label">{label}</p>
+                  {data ? (
+                    <>
+                      <p class="font-serif text-xl">{data.place}</p>
+                      <p class="mt-1 text-sm text-muted">{data.time}</p>
+                      <p class="mt-1 text-sm text-muted">{data.address}</p>
+                      {data.mapsUrl && (
+                        <a class="mt-3 inline-block text-sm text-sage-dark underline underline-offset-4" href={data.mapsUrl} target="_blank" rel="noopener">
+                          Cómo llegar
+                        </a>
+                      )}
+                    </>
+                  ) : (
+                    <p class="font-serif text-xl italic text-muted">Próximamente</p>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {wedding.bus && (
+              <div class="card mx-auto mt-6 max-w-2xl p-6">
+                <p class="label">Servicio de autobús</p>
+                <div class="mt-3 grid gap-6 sm:grid-cols-2 sm:divide-x sm:divide-line">
+                  <div>
+                    <p class="font-serif text-xl">Ida · {wedding.bus.outbound.time}</p>
+                    <p class="mt-1 text-sm text-muted">{wedding.bus.outbound.from}</p>
+                    <p class="text-sm text-muted">→ {wedding.bus.outbound.to}</p>
+                    {wedding.bus.outbound.mapsUrl && (
+                      <a class="mt-3 inline-block text-sm text-sage-dark underline underline-offset-4" href={wedding.bus.outbound.mapsUrl} target="_blank" rel="noopener">
+                        Punto de salida
+                      </a>
+                    )}
+                  </div>
+                  <div>
+                    <p class="font-serif text-xl">Vuelta · {wedding.bus.return.time}</p>
+                    <p class="mt-1 text-sm text-muted">{wedding.bus.return.from}</p>
+                    <p class="text-sm text-muted">→ {wedding.bus.return.to}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {wedding.rsvpPhones.length > 0 && (
+              <div class="mt-10">
+                <p class="font-serif text-2xl italic">¡Confírmanos tu asistencia!</p>
+                <p class="mt-2 flex flex-wrap justify-center gap-x-4 text-sm tracking-wider">
+                  {wedding.rsvpPhones.map((p) => (
+                    <a href={`tel:+34${p.replace(/\s/g, '')}`} class="text-sage-dark underline underline-offset-4">{p}</a>
+                  ))}
+                </p>
+              </div>
+            )}
+          </div>
+        </footer>
+      )
+    }
+  </body>
+</html>

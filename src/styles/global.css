@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-serif: 'Cormorant Garamond', ui-serif, Georgia, serif;
+  --font-sans: 'Jost', ui-sans-serif, system-ui, sans-serif;
+
+  --color-ivory: #faf7f2;
+  --color-paper: #ffffff;
+  --color-ink: #2f2a24;
+  --color-muted: #7a7166;
+  --color-line: #e8e1d6;
+  --color-sage: #6f7f5e;
+  --color-sage-dark: #56654a;
+  --color-gold: #b08d57;
+}
+
+@layer base {
+  html {
+    background: var(--color-ivory);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-sage);
+    outline-offset: 2px;
+  }
+}
+
+@utility btn {
+  @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm tracking-wide transition-colors disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-sage text-white hover:bg-sage-dark;
+}
+@utility btn-ghost {
+  @apply btn border border-line bg-paper text-ink hover:border-sage hover:text-sage-dark;
+}
+@utility input {
+  @apply w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink placeholder:text-muted/70 focus:border-sage focus:outline-none;
+}
+@utility label {
+  @apply mb-1 block text-xs font-medium tracking-wider text-muted uppercase;
+}
+@utility card {
+  @apply rounded-2xl border border-line bg-paper;
+}

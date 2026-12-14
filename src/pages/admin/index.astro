@@ -1,0 +1,244 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { isAdmin } from '../../lib/auth';
+import { listGifts, getGift, listReservations, saveGift, deleteGift, deleteReservation, formatPrice } from '../../lib/db';
+import { storeFromUrl } from '../../lib/scrape';
+
+const { env } = Astro.locals.runtime;
+if (!(await isAdmin(Astro.cookies, env))) return Astro.redirect('/admin/login', 303);
+
+const str = (v: FormDataEntryValue | null) => String(v ?? '').trim() || null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = form.get('action');
+  const id = Number(form.get('id')) || undefined;
+
+  if (action === 'save') {
+    const url = str(form.get('url'));
+    const price = str(form.get('price'));
+    const priceNum = price ? Number.parseFloat(price.replace(',', '.')) : NaN;
+    const title = str(form.get('title'));
+    if (title) {
+      await saveGift(
+        env.DB,
+        {
+          title,
+          description: str(form.get('description')),
+          url,
+          image_url: str(form.get('image_url')),
+          price_cents: Number.isFinite(priceNum) ? Math.round(priceNum * 100) : null,
+          store: str(form.get('store')) ?? (url ? storeFromUrl(url) : null),
+          quantity: Math.max(1, Math.floor(Number(form.get('quantity'))) || 1),
+          category: str(form.get('category')),
+          sort: Math.floor(Number(form.get('sort'))) || 0,
+        },
+        id,
+      );
+    }
+  } else if (action === 'delete' && id) {
+    await deleteGift(env.DB, id);
+  } else if (action === 'unreserve' && id) {
+    await deleteReservation(env.DB, id);
+  }
+  return Astro.redirect('/admin', 303);
+}
+
+const editId = Number(Astro.url.searchParams.get('editar')) || null;
+const editing = editId ? await getGift(env.DB, editId) : null;
+const [gifts, reservations] = await Promise.all([listGifts(env.DB), listReservations(env.DB)]);
+const byGift = Map.groupBy(reservations, (r) => r.gift_id);
+const categories = [...new Set(gifts.map((g) => g.category).filter(Boolean))] as string[];
+const totalUnits = gifts.reduce((s, g) => s + g.quantity, 0);
+const reservedUnits = gifts.reduce((s, g) => s + Math.min(g.reserved, g.quantity), 0);
+const fmtDate = (s: string) =>
+  new Date(s.replace(' ', 'T') + 'Z').toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Madrid' });
+---
+
+<Layout title="Panel de los novios" showFooter={false}>
+  <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-4xl">Panel de los novios</h1>
+        <p class="mt-1 text-sm text-muted">
+          {gifts.length} regalos · {reservedUnits} de {totalUnits} unidades reservadas · {reservations.length} reservas
+        </p>
+      </div>
+      <div class="flex gap-2">
+        <a href="/" target="_blank" class="btn-ghost">Ver web</a>
+        <a href="/admin/login?salir" class="btn-ghost">Salir</a>
+      </div>
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[380px_1fr]">
+      <!-- Formulario de regalo -->
+      <form method="post" id="gift-form" class="card h-fit p-6 lg:sticky lg:top-6">
+        <input type="hidden" name="action" value="save" />
+        {editing && <input type="hidden" name="id" value={editing.id} />}
+        <h2 class="text-2xl">{editing ? 'Editar regalo' : 'Añadir regalo'}</h2>
+
+        <label class="mt-5 block">
+          <span class="label">Enlace de la tienda</span>
+          <div class="flex gap-2">
+            <input name="url" type="url" class="input" placeholder="https://…" value={editing?.url ?? ''} />
+            <button type="button" id="autofill" class="btn-ghost shrink-0 px-3!" title="Rellenar con los datos de la tienda">Rellenar</button>
+          </div>
+          <span id="autofill-msg" class="mt-1 block text-xs text-muted" aria-live="polite"></span>
+        </label>
+
+        <label class="mt-4 block">
+          <span class="label">Nombre *</span>
+          <input name="title" required class="input" value={editing?.title ?? ''} />
+        </label>
+        <label class="mt-4 block">
+          <span class="label">Descripción</span>
+          <textarea name="description" rows="2" class="input">{editing?.description ?? ''}</textarea>
+        </label>
+        <div class="mt-4 grid grid-cols-2 gap-3">
+          <label class="block">
+            <span class="label">Precio (€)</span>
+            <input name="price" inputmode="decimal" class="input" value={editing?.price_cents != null ? (editing.price_cents / 100).toFixed(2) : ''} />
+          </label>
+          <label class="block">
+            <span class="label">Unidades</span>
+            <input name="quantity" type="number" min="1" class="input" value={editing?.quantity ?? 1} />
+          </label>
+          <label class="block">
+            <span class="label">Tienda</span>
+            <input name="store" class="input" value={editing?.store ?? ''} />
+          </label>
+          <label class="block">
+            <span class="label">Categoría</span>
+            <input name="category" list="cats" class="input" placeholder="Cocina, Hogar…" value={editing?.category ?? ''} />
+            <datalist id="cats">{categories.map((c) => <option value={c} />)}</datalist>
+          </label>
+        </div>
+        <label class="mt-4 block">
+          <span class="label">Imagen (URL)</span>
+          <input name="image_url" type="url" class="input" value={editing?.image_url ?? ''} />
+        </label>
+        <img id="img-preview" src={editing?.image_url ?? ''} alt="" referrerpolicy="no-referrer" class:list={['mt-3 h-32 w-full rounded-lg bg-ivory object-contain', !editing?.image_url && 'hidden']} />
+        <label class="mt-4 block">
+          <span class="label">Orden (menor = primero)</span>
+          <input name="sort" type="number" class="input" value={editing?.sort ?? 0} />
+        </label>
+
+        <div class="mt-6 flex gap-2">
+          {editing && <a href="/admin" class="btn-ghost flex-1">Cancelar</a>}
+          <button class="btn-primary flex-1">{editing ? 'Guardar cambios' : 'Añadir regalo'}</button>
+        </div>
+      </form>
+
+      <!-- Lista -->
+      <section>
+        {gifts.length === 0 && <p class="card p-10 text-center text-muted">Aún no hay regalos. Pega un enlace a la izquierda para empezar.</p>}
+        <ul class="space-y-3">
+          {
+            gifts.map((g) => {
+              const rs = byGift.get(g.id) ?? [];
+              const done = g.reserved >= g.quantity;
+              return (
+                <li class:list={['card p-4', editId === g.id && 'border-sage']}>
+                  <div class="flex gap-4">
+                    <div class="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-ivory">
+                      {g.image_url && <img src={g.image_url} alt="" referrerpolicy="no-referrer" class="h-full w-full object-contain mix-blend-multiply" />}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-baseline gap-x-3">
+                        <h3 class="truncate font-serif text-xl">{g.title}</h3>
+                        <span class:list={['rounded-full px-2 py-0.5 text-xs', done ? 'bg-sage/15 text-sage-dark' : 'bg-ivory text-muted']}>
+                          {g.reserved}/{g.quantity} reservado
+                        </span>
+                      </div>
+                      <p class="mt-0.5 text-sm text-muted">
+                        {[g.store, formatPrice(g.price_cents), g.category].filter(Boolean).join(' · ')}
+                        {g.url && (
+                          <>
+                            {' · '}
+                            <a href={g.url} target="_blank" rel="noopener" class="underline underline-offset-2">enlace</a>
+                          </>
+                        )}
+                      </p>
+                      <div class="mt-2 flex gap-3 text-sm">
+                        <a href={`/admin?editar=${g.id}`} class="text-sage-dark underline underline-offset-2">Editar</a>
+                        <form method="post" onsubmit="return confirm('¿Borrar este regalo y sus reservas?')">
+                          <input type="hidden" name="action" value="delete" />
+                          <input type="hidden" name="id" value={g.id} />
+                          <button class="cursor-pointer text-red-700 underline underline-offset-2">Borrar</button>
+                        </form>
+                      </div>
+                    </div>
+                  </div>
+                  {rs.length > 0 && (
+                    <ul class="mt-3 space-y-2 border-t border-line pt-3 text-sm">
+                      {rs.map((r) => (
+                        <li class="flex items-start justify-between gap-3">
+                          <div>
+                            <span class="font-medium">{r.name}</span>
+                            {r.quantity > 1 && <span class="text-muted"> ×{r.quantity}</span>}
+                            <span class="text-xs text-muted"> · {fmtDate(r.created_at)}</span>
+                            {r.message && <p class="text-muted italic">“{r.message}”</p>}
+                          </div>
+                          <form method="post" onsubmit="return confirm('¿Anular esta reserva? El regalo volverá a estar disponible.')">
+                            <input type="hidden" name="action" value="unreserve" />
+                            <input type="hidden" name="id" value={r.id} />
+                            <button class="cursor-pointer text-xs text-muted underline underline-offset-2 hover:text-red-700">Anular</button>
+                          </form>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })
+          }
+        </ul>
+      </section>
+    </div>
+  </div>
+</Layout>
+
+<script>
+  const form = document.getElementById('gift-form') as HTMLFormElement;
+  const field = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  const msg = document.getElementById('autofill-msg')!;
+  const img = document.getElementById('img-preview') as HTMLImageElement;
+
+  const showImg = () => {
+    img.src = field('image_url').value;
+    img.classList.toggle('hidden', !img.src);
+  };
+  field('image_url').addEventListener('input', showImg);
+
+  async function autofill() {
+    const url = field('url').value.trim();
+    if (!url) return;
+    msg.textContent = 'Buscando datos del producto…';
+    try {
+      const res = await fetch(`/api/admin/preview?url=${encodeURIComponent(url)}`);
+      const p = await res.json();
+      let n = 0;
+      const set = (name: string, v: unknown, overwrite = false) => {
+        if (v == null || v === '') return;
+        if (!overwrite && field(name).value) return;
+        field(name).value = String(v);
+        n++;
+      };
+      set('title', p.title);
+      set('description', p.description?.slice(0, 300));
+      set('image_url', p.image);
+      set('price', p.price != null ? Number(p.price).toFixed(2) : null);
+      set('store', p.store);
+      showImg();
+      msg.textContent = p.title
+        ? 'Datos cargados. Revisa que estén bien.'
+        : 'Esta tienda no deja leer sus datos: rellénalos a mano.';
+      if (!n && p.title) msg.textContent = 'Los campos ya estaban rellenos.';
+    } catch {
+      msg.textContent = 'No se pudo leer el enlace: rellena los datos a mano.';
+    }
+  }
+
+  document.getElementById('autofill')!.addEventListener('click', autofill);
+  field('url').addEventListener('paste', () => setTimeout(autofill, 0));
+</script>

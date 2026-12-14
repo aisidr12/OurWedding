@@ -1,0 +1,33 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { login, logout } from '../../lib/auth';
+
+const { env } = Astro.locals.runtime;
+let error = false;
+
+if (Astro.url.searchParams.has('salir')) {
+  logout(Astro.cookies);
+  return Astro.redirect('/', 303);
+}
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const ok = await login(Astro.cookies, env, String(form.get('password') ?? ''), Astro.url.protocol === 'https:');
+  if (ok) return Astro.redirect('/admin', 303);
+  error = true;
+}
+---
+
+<Layout title="Acceso novios" showFooter={false}>
+  <main class="flex min-h-screen items-center justify-center px-4">
+    <form method="post" class="card w-full max-w-sm p-8">
+      <h1 class="text-center text-3xl">Acceso novios</h1>
+      <label class="mt-6 block">
+        <span class="label">Contraseña</span>
+        <input type="password" name="password" required autofocus class="input" autocomplete="current-password" />
+      </label>
+      {error && <p class="mt-3 text-sm text-red-700">Contraseña incorrecta.</p>}
+      <button class="btn-primary mt-6 w-full">Entrar</button>
+    </form>
+  </main>
+</Layout>

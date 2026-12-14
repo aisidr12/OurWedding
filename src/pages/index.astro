@@ -1,0 +1,239 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { wedding } from '../config';
+import { listGifts, reserveGift, formatPrice } from '../lib/db';
+
+const { env } = Astro.locals.runtime;
+let error: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const giftId = Number(form.get('gift_id'));
+  const name = String(form.get('name') ?? '').trim().slice(0, 80);
+  const message = String(form.get('message') ?? '').trim().slice(0, 500) || null;
+  const quantity = Math.max(1, Math.floor(Number(form.get('quantity') ?? 1)) || 1);
+
+  if (!giftId || !name) {
+    error = 'Escribe tu nombre para reservar el regalo.';
+  } else if (await reserveGift(env.DB, giftId, name, message, quantity)) {
+    return Astro.redirect(`/?ok=${giftId}`, 303);
+  } else {
+    error = 'Vaya, alguien se te ha adelantado y ese regalo ya no está disponible.';
+  }
+}
+
+const gifts = await listGifts(env.DB);
+const okId = Number(Astro.url.searchParams.get('ok')) || null;
+// Primero los disponibles, los ya regalados al final
+gifts.sort((a, b) => Number(a.reserved >= a.quantity) - Number(b.reserved >= b.quantity));
+const categories = [...new Set(gifts.map((g) => g.category).filter(Boolean))] as string[];
+---
+
+<Layout>
+  <header class="relative isolate overflow-hidden px-4 pt-20 pb-14 text-center sm:px-6">
+    <img
+      src="/pareja.png"
+      alt=""
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-x-0 top-4 bottom-0 -z-10 mx-auto h-[calc(100%-1rem)] w-auto object-contain opacity-[0.12] select-none"
+    />
+    <p class="text-xs tracking-[0.35em] text-gold uppercase">Lista de bodas</p>
+    <h1 class="mt-4 text-5xl leading-tight sm:text-7xl">{wedding.couple}</h1>
+    <p class="mt-4 font-serif text-xl text-muted italic">{wedding.dateLabel}</p>
+    <div id="countdown" data-date={wedding.date} class="mt-8 flex justify-center gap-6 sm:gap-10" aria-label="Cuenta atrás"></div>
+    <p class="mx-auto mt-10 max-w-xl leading-relaxed text-muted">{wedding.intro}</p>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-4 sm:px-6">
+    {
+      error && (
+        <div role="alert" class="mb-8 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          {error}
+        </div>
+      )
+    }
+    {
+      okId && (
+        <div role="status" class="mb-8 rounded-xl border border-sage/30 bg-sage/10 px-4 py-3 text-sm text-sage-dark">
+          ¡Gracias! Tu regalo ha quedado reservado. {wedding.shippingNote}
+        </div>
+      )
+    }
+
+    {
+      categories.length > 1 && (
+        <nav class="mb-8 flex flex-wrap justify-center gap-2" aria-label="Filtrar por categoría">
+          <button class="filter btn-ghost py-1.5! aria-pressed:border-sage aria-pressed:text-sage-dark" data-cat="" aria-pressed="true">
+            Todos
+          </button>
+          {categories.map((c) => (
+            <button class="filter btn-ghost py-1.5! aria-pressed:border-sage aria-pressed:text-sage-dark" data-cat={c} aria-pressed="false">
+              {c}
+            </button>
+          ))}
+        </nav>
+      )
+    }
+
+    {
+      gifts.length === 0 ? (
+        <p class="py-16 text-center font-serif text-2xl text-muted italic">Muy pronto añadiremos los regalos ✨</p>
+      ) : (
+        <ul class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {gifts.map((g) => {
+            const left = g.quantity - g.reserved;
+            const done = g.reserved >= g.quantity;
+            return (
+              <li id={`regalo-${g.id}`} data-cat={g.category ?? ''} class:list={['gift card flex flex-col overflow-hidden scroll-mt-6', done && 'opacity-60']}>
+                <div class="relative aspect-[4/3] bg-ivory">
+                  {g.image_url ? (
+                    <img src={g.image_url} alt="" loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-contain p-4 mix-blend-multiply" />
+                  ) : (
+                    <div class="flex h-full items-center justify-center font-serif text-5xl text-gold/50">🎁</div>
+                  )}
+                  {done && (
+                    <span class="absolute top-3 left-3 rounded-full bg-ink/80 px-3 py-1 text-xs tracking-wide text-white">¡Ya regalado!</span>
+                  )}
+                </div>
+                <div class="flex flex-1 flex-col p-5">
+                  {g.store && <p class="text-xs tracking-wider text-gold uppercase">{g.store}</p>}
+                  <h2 class="mt-1 text-2xl leading-snug">{g.title}</h2>
+                  {g.description && <p class="mt-2 line-clamp-3 text-sm text-muted">{g.description}</p>}
+                  <div class="mt-4 flex items-baseline justify-between text-sm">
+                    <span class="font-medium">{formatPrice(g.price_cents)}</span>
+                    {g.quantity > 1 && <span class="text-muted">{done ? `${g.quantity} de ${g.quantity}` : `Quedan ${left} de ${g.quantity}`}</span>}
+                  </div>
+
+                  {!done && (
+                    <div class="mt-auto flex flex-wrap gap-2 pt-5">
+                      {g.url && (
+                        <a href={g.url} target="_blank" rel="noopener" class="btn-ghost flex-1">
+                          Ver en tienda
+                        </a>
+                      )}
+                      <button type="button" class="btn-primary flex-1" data-open={g.id}>
+                        Lo regalo yo
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <dialog id={`dlg-${g.id}`} class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl p-0 backdrop:bg-ink/40">
+                  <form method="post" class="p-6">
+                    <input type="hidden" name="gift_id" value={g.id} />
+                    <h3 class="text-2xl">{g.title}</h3>
+                    <p class="mt-2 text-sm text-muted">
+                      Al reservarlo nadie más podrá elegirlo. Después solo tienes que comprarlo{g.url ? ' en la tienda' : ''}.{' '}
+                      {wedding.shippingNote}
+                    </p>
+                    <label class="mt-5 block">
+                      <span class="label">Tu nombre</span>
+                      <input name="name" required maxlength="80" class="input" autocomplete="name" />
+                    </label>
+                    {left > 1 && (
+                      <label class="mt-4 block">
+                        <span class="label">Unidades</span>
+                        <input name="quantity" type="number" min="1" max={left} value="1" class="input" />
+                      </label>
+                    )}
+                    <label class="mt-4 block">
+                      <span class="label">Mensaje para los novios (opcional)</span>
+                      <textarea name="message" rows="3" maxlength="500" class="input" />
+                    </label>
+                    <div class="mt-6 flex gap-2">
+                      <button type="button" class="btn-ghost flex-1" data-close>
+                        Cancelar
+                      </button>
+                      <button class="btn-primary flex-1">Reservar regalo</button>
+                    </div>
+                  </form>
+                </dialog>
+              </li>
+            );
+          })}
+        </ul>
+      )
+    }
+  </main>
+</Layout>
+
+<script>
+  // Abrir / cerrar el diálogo de reserva
+  document.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((b) =>
+    b.addEventListener('click', () => (document.getElementById(`dlg-${b.dataset.open}`) as HTMLDialogElement).showModal()),
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-close]').forEach((b) =>
+    b.addEventListener('click', () => b.closest('dialog')?.close()),
+  );
+  document.querySelectorAll('dialog').forEach((d) =>
+    d.addEventListener('click', (e) => e.target === d && d.close()),
+  );
+
+  // Filtro por categoría
+  const filters = document.querySelectorAll<HTMLButtonElement>('.filter');
+  filters.forEach((f) =>
+    f.addEventListener('click', () => {
+      filters.forEach((x) => x.setAttribute('aria-pressed', String(x === f)));
+      document.querySelectorAll<HTMLElement>('.gift').forEach((g) => {
+        g.hidden = !!f.dataset.cat && g.dataset.cat !== f.dataset.cat;
+      });
+    }),
+  );
+
+  // Fuegos artificiales y confeti (ligero, respeta "reducir movimiento" del sistema)
+  import confetti from 'canvas-confetti';
+  const colors = ['#b08d57', '#d9bf8c', '#6f7f5e', '#8b2232', '#f3e9d8'];
+  const burst = (x: number, y: number, count = 45) =>
+    confetti({
+      particleCount: count,
+      startVelocity: 22,
+      spread: 360,
+      ticks: 90,
+      gravity: 0.7,
+      scalar: 0.8,
+      origin: { x, y },
+      colors,
+      shapes: ['circle', 'star'],
+      disableForReducedMotion: true,
+    });
+
+  if (new URL(location.href).searchParams.has('ok')) {
+    // Celebración al reservar un regalo
+    const side = (x: number, angle: number) =>
+      confetti({ particleCount: 70, angle, spread: 65, startVelocity: 45, origin: { x, y: 0.75 }, colors, disableForReducedMotion: true });
+    side(0, 60);
+    side(1, 120);
+    setTimeout(() => burst(0.5, 0.3, 60), 400);
+  } else {
+    // Pequeños fuegos al entrar (una vez por visita)
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem('fuegos') === '1';
+      sessionStorage.setItem('fuegos', '1');
+    } catch {}
+    if (!seen) {
+      [
+        [0.2, 0.25, 300],
+        [0.8, 0.2, 900],
+        [0.5, 0.12, 1500],
+      ].forEach(([x, y, t]) => setTimeout(() => burst(x, y), t));
+    }
+  }
+
+  // Cuenta atrás
+  const el = document.getElementById('countdown');
+  if (el) {
+    const target = new Date(el.dataset.date!).getTime();
+    const unit = (n: number, l: string) =>
+      `<div><p class="font-serif text-4xl sm:text-5xl tabular-nums">${n}</p><p class="mt-1 text-[11px] uppercase tracking-[0.2em] text-muted">${l}</p></div>`;
+    const tick = () => {
+      const ms = Math.max(0, target - Date.now());
+      const d = Math.floor(ms / 864e5);
+      const h = Math.floor((ms % 864e5) / 36e5);
+      const m = Math.floor((ms % 36e5) / 6e4);
+      el.innerHTML = ms === 0 ? '<p class="font-serif text-3xl italic">¡Hoy es el gran día!</p>' : unit(d, 'días') + unit(h, 'horas') + unit(m, 'minutos');
+    };
+    tick();
+    setInterval(tick, 30_000);
+  }
+</script>
