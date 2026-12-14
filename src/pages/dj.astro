@@ -41,6 +41,7 @@ const byMoment = Map.groupBy(must, (p) => p.moment || 'Otros');
           </span>
         </div>
         <p class="mt-1 text-sm text-muted print:hidden">Ordenadas por votos. Se actualiza sola cada 10 segundos.</p>
+        <input id="filter" type="search" autocomplete="off" placeholder="Buscar canción, artista o invitado" class="input mt-4 print:hidden" />
 
         <h3 class="mt-5 text-xs tracking-wider text-muted uppercase">Pendientes</h3>
         <ul id="pending" class="mt-2 divide-y divide-line rounded-2xl border border-line bg-paper"></ul>
@@ -106,7 +107,7 @@ const byMoment = Map.groupBy(must, (p) => p.moment || 'Otros');
 
 <script>
   type Song = { id: number; title: string; artist: string | null; artwork_url: string | null; link_url: string | null;
-    source: string; requested_by: string | null; votes: number; status: 'pending' | 'played' | 'hidden'; created_at: string };
+    source: string; requested_by: string | null; votes: number; status: 'pending' | 'played' | 'hidden'; created_at: string; last_played_at: string | null };
   type Item = { kind: string; moment: string | null; title: string; artist: string | null; link_url: string | null };
 
   const root = document.getElementById('dj')!;
@@ -142,6 +143,10 @@ const byMoment = Map.groupBy(must, (p) => p.moment || 'Otros');
     const info = el('div', 'min-w-0 flex-1');
     const title = el('p', 'font-medium', s.title);
     if (s.artist) title.append(el('span', 'font-normal text-muted', ` · ${s.artist}`));
+    if (s.status === 'pending' && s.last_played_at) {
+      const hhmm = new Date(s.last_played_at.replace(' ', 'T') + 'Z').toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Madrid' });
+      title.append(el('span', 'ml-2 inline-block rounded-full bg-gold/15 px-2 py-0.5 text-[11px] font-normal text-[#8a6a35]', `Ya sonó a las ${hhmm} · la piden otra vez`));
+    }
     const meta = el('p', 'mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted');
     meta.append(el('span', '', [s.requested_by, ago(s.created_at)].filter(Boolean).join(' · ')));
     const links = el('span', 'print:hidden');
@@ -161,12 +166,19 @@ const byMoment = Map.groupBy(must, (p) => p.moment || 'Otros');
     return li;
   }
 
+  const filterInput = document.getElementById('filter') as HTMLInputElement;
+  const norm = (s: string | null) => (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  filterInput.addEventListener('input', () => render());
+
   function render() {
+    const q = norm(filterInput.value.trim());
+    const match = (s: Song) => !q || [s.title, s.artist, s.requested_by].some((v) => norm(v).includes(q));
     for (const status of ['pending', 'played', 'hidden'] as const) {
       const ul = document.getElementById(status)!;
-      const list = songs.filter((s) => s.status === status);
+      const list = songs.filter((s) => s.status === status && match(s));
       ul.replaceChildren(...list.map(row));
-      if (!list.length) ul.append(el('li', 'px-4 py-6 text-center text-sm text-muted', status === 'pending' ? 'No hay peticiones pendientes.' : '—'));
+      if (!list.length)
+        ul.append(el('li', 'px-4 py-6 text-center text-sm text-muted', q ? 'Sin resultados.' : status === 'pending' ? 'No hay peticiones pendientes.' : '—'));
     }
   }
 

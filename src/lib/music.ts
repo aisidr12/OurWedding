@@ -12,7 +12,12 @@ export interface Song {
   status: 'pending' | 'played' | 'hidden';
   created_at: string;
   played_at: string | null;
+  last_played_at: string | null; // si ya sonó y la han vuelto a pedir
 }
+
+/** Clave de voto: cambia cuando una canción vuelve a pendientes, para que se pueda votar de nuevo. */
+export const voteKey = (s: { id: number; last_played_at: string | null }) =>
+  s.last_played_at ? `${s.id}@${s.last_played_at}` : String(s.id);
 
 export interface PlaylistItem {
   id: number;
@@ -58,13 +63,52 @@ export async function listSongs(db: D1Database, includeHidden = false): Promise<
   return results;
 }
 
+export const PAGE_FIRST = 30;
+export const PAGE_MORE = 20;
+
+/** Página de canciones visibles para invitados: pendientes por votos o ya sonadas, con búsqueda opcional. */
+export async function listSongsPage(
+  db: D1Database,
+  opts: { status: 'pending' | 'played'; q?: string; limit: number; offset: number },
+): Promise<{ songs: Song[]; total: number }> {
+  let where = 'status = ?';
+  const params: (string | number)[] = [opts.status];
+  const like = opts.q?.trim() ? `%${opts.q.trim().replace(/[%_]/g, '')}%` : null;
+  if (like) {
+    where += ' AND (title LIKE ? OR artist LIKE ? OR requested_by LIKE ?)';
+    params.push(like, like, like);
+  }
+  const order = opts.status === 'played' ? 'played_at DESC' : 'votes DESC, created_at ASC';
+  const [rows, count] = await db.batch([
+    db
+      .prepare(`SELECT * FROM songs WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
+      .bind(...params, Math.min(opts.limit, 100), opts.offset),
+    db.prepare(`SELECT COUNT(*) AS n FROM songs WHERE ${where}`).bind(...params),
+  ]);
+  return { songs: rows.results as Song[], total: (count.results[0] as { n: number }).n };
+}
+
 /** Añade la canción o, si ya estaba, le suma un voto. */
 export async function suggestSong(db: D1Database, c: SongCandidate, name: string | null) {
   const key = dedupeKey(c.title, c.artist);
-  const existing = await db.prepare('SELECT id FROM songs WHERE dedupe_key = ?').bind(key).first<{ id: number }>();
+  const existing = await db
+    .prepare('SELECT id, status, played_at, last_played_at FROM songs WHERE dedupe_key = ?')
+    .bind(key)
+    .first<Pick<Song, 'id' | 'status' | 'played_at' | 'last_played_at'>>();
+  if (existing?.status === 'played') {
+    // Ya sonó y la vuelven a pedir: vuelve a pendientes con los votos desde cero
+    const lastPlayed = existing.played_at ?? existing.last_played_at ?? new Date().toISOString().slice(0, 19).replace('T', ' ');
+    await db
+      .prepare(
+        "UPDATE songs SET status = 'pending', votes = 1, last_played_at = ?, played_at = NULL, created_at = datetime('now'), requested_by = COALESCE(?, requested_by) WHERE id = ?",
+      )
+      .bind(lastPlayed, name, existing.id)
+      .run();
+    return { id: existing.id, duplicate: true, replay: true, key: voteKey({ id: existing.id, last_played_at: lastPlayed }), lastPlayed };
+  }
   if (existing) {
     await db.prepare('UPDATE songs SET votes = votes + 1 WHERE id = ?').bind(existing.id).run();
-    return { id: existing.id, duplicate: true };
+    return { id: existing.id, duplicate: true, replay: false, key: voteKey(existing) };
   }
   const res = await db
     .prepare(
@@ -73,7 +117,7 @@ export async function suggestSong(db: D1Database, c: SongCandidate, name: string
     )
     .bind(c.title, c.artist, c.artwork_url, c.link_url, c.source, key, name)
     .first<{ id: number }>();
-  return { id: res!.id, duplicate: false };
+  return { id: res!.id, duplicate: false, replay: false, key: String(res!.id) };
 }
 
 export async function voteSong(db: D1Database, id: number) {
