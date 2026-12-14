@@ -37,6 +37,7 @@ const events = [
             {[
               { href: '/', label: 'Regalos' },
               { href: '/musica', label: 'Música' },
+              { href: '/confirmar', label: 'Asistencia' },
               { href: '#info', label: 'Info' },
             ].map((l) => {
               const active = l.href === Astro.url.pathname;
@@ -113,6 +114,8 @@ const events = [
             {wedding.rsvpPhones.length > 0 && (
               <div class="mt-10">
                 <p class="font-serif text-2xl italic">¡Confírmanos tu asistencia!</p>
+                <a href="/confirmar" class="btn-primary mt-4">Confirmar online</a>
+                <p class="mt-4 text-xs text-muted">o llámanos</p>
                 <p class="mt-2 flex flex-wrap justify-center gap-x-4 text-sm tracking-wider">
                   {wedding.rsvpPhones.map((p) => (
                     <a href={`tel:+34${p.replace(/\s/g, '')}`} class="text-sage-dark underline underline-offset-4">{p}</a>

@@ -6,6 +6,7 @@ Web de la lista de regalos: los novios añaden regalos (pegando el enlace de cua
 - Panel de los novios: `/admin` (contraseña en `ADMIN_PASSWORD`)
 - Música para invitados: `/musica` (`/musica?fiesta=1` para ver el modo fiesta antes del día)
 - Cabina del DJ: `/dj?t=DJ_TOKEN` (el enlace aparece en el panel → Música)
+- Confirmar asistencia: `/confirmar` (respuestas, alergias y autobús en el panel → Invitados, con descarga a Excel)
 - Datos de la boda (nombres, fecha, ubicación, pie de página): `src/config.ts`
 
 Tecnología: Astro 5 + Tailwind 4, Cloudflare Workers y base de datos Cloudflare D1. Coste: 0 € (plan gratuito) + dominio.

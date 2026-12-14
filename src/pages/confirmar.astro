@@ -1,0 +1,369 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { wedding } from '../config';
+import { DIETS, MAX_PEOPLE } from '../lib/rsvp';
+
+// ?editar=TOKEN y ?telefono=1 los usan los novios desde el panel.
+const editToken = Astro.url.searchParams.get('editar');
+const phoneMode = Astro.url.searchParams.get('telefono') === '1';
+const adminMode = Boolean(editToken) || phoneMode;
+---
+
+<Layout title={`Confirmar asistencia · ${wedding.couple}`}>
+  <header class="px-4 pt-14 pb-8 text-center sm:px-6">
+    <p class="text-xs tracking-[0.35em] text-gold uppercase">Asistencia</p>
+    <h1 class="mt-3 text-4xl leading-tight sm:text-6xl">Confirma tu asistencia</h1>
+    <p class="mx-auto mt-4 max-w-xl leading-relaxed text-muted">
+      Nos ayuda muchísimo a organizarlo todo. Por favor, respóndenos antes del <span class="text-ink">{wedding.rsvpDeadline}</span>.
+    </p>
+  </header>
+
+  <main
+    class="mx-auto max-w-xl px-4 sm:px-6"
+    id="rsvp"
+    data-diets={JSON.stringify(DIETS)}
+    data-max={MAX_PEOPLE}
+    data-edit={editToken ?? ''}
+    data-phone={phoneMode ? '1' : ''}
+  >
+    {
+      adminMode && (
+        <div class="mb-6 rounded-xl border border-gold/40 bg-gold/10 px-4 py-3 text-sm text-ink">
+          {phoneMode ? 'Modo novios: estás añadiendo una confirmación recibida por teléfono.' : 'Modo novios: estás corrigiendo la respuesta de un invitado.'}{' '}
+          <a href="/admin/invitados" class="text-sage-dark underline underline-offset-4">Volver al panel</a>
+        </div>
+      )
+    }
+
+    <!-- Aviso cuando ya habían respondido desde este móvil -->
+    <div id="already" hidden class="mb-6 rounded-xl border border-sage/30 bg-sage/10 px-4 py-3 text-sm text-sage-dark">
+      Ya nos enviaste tu respuesta. Puedes cambiar lo que quieras y volver a enviarla.
+    </div>
+
+    <!-- Respuesta enviada -->
+    <section id="done" hidden class="card p-8 text-center">
+      <p class="font-serif text-3xl" id="done-title">¡Gracias!</p>
+      <p class="mt-3 text-muted" id="done-text"></p>
+      <div class="mt-6 flex flex-wrap justify-center gap-2">
+        <button type="button" id="edit-again" class="btn-ghost">Cambiar mi respuesta</button>
+        <a href="/" class="btn-primary" id="done-link">Ver la lista de regalos</a>
+      </div>
+    </section>
+
+    <form id="form" class="card p-5 sm:p-7" novalidate>
+      <p class="label">¿Venís a la boda?</p>
+      <div class="grid grid-cols-2 gap-3" role="radiogroup" aria-label="¿Venís a la boda?">
+        <button type="button" class="choice" data-attending="1" aria-pressed="true">Sí, allí estaremos</button>
+        <button type="button" class="choice" data-attending="0" aria-pressed="false">No podremos ir</button>
+      </div>
+
+      <div class="mt-7">
+        <p class="label" id="people-label">¿Quiénes venís?</p>
+        <p class="mb-3 text-xs text-muted" id="people-help">Añade a cada persona para que el catering prepare su menú.</p>
+        <div id="people" class="space-y-3"></div>
+        <button type="button" id="add" class="btn-ghost mt-3 w-full">+ Añadir acompañante</button>
+      </div>
+
+      <div id="bus-box" class="mt-7">
+        <p class="label">Autobús</p>
+        <p class="mb-3 text-xs text-muted">Marca los trayectos que vais a usar. Reservamos plaza para todo el grupo.</p>
+        {
+          wedding.bus && (
+            <div class="space-y-2">
+              <label class="check">
+                <input type="checkbox" name="bus_out" />
+                <span>
+                  <span class="block text-sm text-ink">Ida · {wedding.bus.outbound.time}</span>
+                  <span class="block text-xs text-muted">
+                    {wedding.bus.outbound.from} → {wedding.bus.outbound.to}
+                  </span>
+                </span>
+              </label>
+              <label class="check">
+                <input type="checkbox" name="bus_back" />
+                <span>
+                  <span class="block text-sm text-ink">Vuelta · {wedding.bus.return.time}</span>
+                  <span class="block text-xs text-muted">
+                    {wedding.bus.return.from} → {wedding.bus.return.to}
+                  </span>
+                </span>
+              </label>
+            </div>
+          )
+        }
+      </div>
+
+      <div class="mt-7">
+        <label class="label" for="comment">¿Algo que debamos saber?</label>
+        <textarea id="comment" name="comment" rows="3" maxlength="500" class="input" placeholder="Llegaremos un poco más tarde a la ceremonia"></textarea>
+      </div>
+
+      <p id="error" class="mt-4 text-sm text-red-700" role="alert" hidden></p>
+      <button type="submit" class="btn-primary mt-5 w-full" id="submit">Enviar confirmación</button>
+      <p class="mt-4 text-center text-xs leading-relaxed text-muted">
+        Las alergias solo las usaremos para preparar vuestro menú.<br />
+        ¿Prefieres llamar? {wedding.rsvpPhones.map((p, i) => (
+          <>
+            {i > 0 && ' · '}
+            <a href={`tel:+34${p.replace(/\s/g, '')}`} class="text-sage-dark underline underline-offset-4">{p}</a>
+          </>
+        ))}
+      </p>
+    </form>
+  </main>
+
+  <template id="person-tpl">
+    <fieldset class="person rounded-xl border border-line bg-ivory/60 p-4">
+      <div class="flex items-center gap-2">
+        <input class="input name" maxlength="80" autocomplete="name" />
+        <button type="button" class="remove shrink-0 rounded-full px-3 py-2 text-muted hover:text-red-700" aria-label="Quitar persona">✕</button>
+      </div>
+      <div class="diet-box mt-3">
+        <p class="mb-2 text-xs text-muted">Alergias o dieta especial</p>
+        <div class="chips flex flex-wrap gap-2"></div>
+        <input class="input other mt-2" maxlength="120" placeholder="Otra alergia o intolerancia" />
+        <label class="child-row mt-3 flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" class="child size-4 accent-sage" /> Es niño o niña (menú infantil)
+        </label>
+      </div>
+    </fieldset>
+  </template>
+</Layout>
+
+<style>
+  .choice {
+    border: 1px solid var(--color-line);
+    border-radius: 0.75rem;
+    padding: 0.85rem 0.5rem;
+    font-size: 0.95rem;
+    background: var(--color-paper);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .choice[aria-pressed='true'] {
+    border-color: var(--color-sage);
+    background: color-mix(in srgb, var(--color-sage) 12%, white);
+    color: var(--color-sage-dark);
+  }
+  .choice[data-attending='0'][aria-pressed='true'] {
+    border-color: var(--color-muted);
+    background: var(--color-ivory);
+    color: var(--color-ink);
+  }
+  .check {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    border: 1px solid var(--color-line);
+    border-radius: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    cursor: pointer;
+  }
+  .check:has(input:checked) {
+    border-color: var(--color-sage);
+    background: color-mix(in srgb, var(--color-sage) 8%, white);
+  }
+  .check input {
+    margin-top: 0.2rem;
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--color-sage);
+  }
+  :global(.chip) {
+    border: 1px solid var(--color-line);
+    border-radius: 999px;
+    padding: 0.3rem 0.8rem;
+    font-size: 0.8rem;
+    background: var(--color-paper);
+    cursor: pointer;
+  }
+  :global(.chip[aria-pressed='true']) {
+    border-color: var(--color-sage);
+    background: color-mix(in srgb, var(--color-sage) 14%, white);
+    color: var(--color-sage-dark);
+  }
+</style>
+
+<script>
+  import confetti from 'canvas-confetti';
+
+  type Guest = { name: string; is_child: boolean; diet: string[]; diet_other: string | null };
+  const KEY = 'boda_rsvp_token';
+  const store = {
+    get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} },
+  };
+
+  const root = document.getElementById('rsvp')!;
+  const DIETS: string[] = JSON.parse(root.dataset.diets!);
+  const MAX = Number(root.dataset.max);
+  const adminEdit = root.dataset.edit || '';
+  const phoneMode = root.dataset.phone === '1';
+  const adminMode = Boolean(adminEdit) || phoneMode;
+
+  const form = document.getElementById('form') as HTMLFormElement;
+  const people = document.getElementById('people')!;
+  const tpl = document.getElementById('person-tpl') as HTMLTemplateElement;
+  const addBtn = document.getElementById('add') as HTMLButtonElement;
+  const errorEl = document.getElementById('error')!;
+  const submitBtn = document.getElementById('submit') as HTMLButtonElement;
+  const busBox = document.getElementById('bus-box')!;
+  const done = document.getElementById('done')!;
+
+  let attending = true;
+  let token: string | null = adminEdit || (adminMode ? null : store.get(KEY));
+
+  function addPerson(g?: Partial<Guest>) {
+    const node = tpl.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    const name = node.querySelector<HTMLInputElement>('.name')!;
+    name.value = g?.name ?? '';
+    const chips = node.querySelector('.chips')!;
+    for (const d of DIETS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = d;
+      b.setAttribute('aria-pressed', String(Boolean(g?.diet?.includes(d))));
+      b.addEventListener('click', () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')));
+      chips.append(b);
+    }
+    node.querySelector<HTMLInputElement>('.other')!.value = g?.diet_other ?? '';
+    node.querySelector<HTMLInputElement>('.child')!.checked = Boolean(g?.is_child);
+    node.querySelector('.remove')!.addEventListener('click', () => { node.remove(); refresh(); });
+    name.addEventListener('input', clearError);
+    people.append(node);
+    refresh();
+    return name;
+  }
+
+  // Ajusta textos y botones según cuántas personas haya y si vienen o no.
+  function refresh() {
+    const list = [...people.querySelectorAll<HTMLElement>('.person')];
+    list.forEach((p, i) => {
+      p.querySelector<HTMLInputElement>('.name')!.placeholder = i === 0 ? 'Tu nombre y apellido' : 'Nombre del acompañante';
+      (p.querySelector('.remove') as HTMLElement).hidden = list.length === 1;
+      (p.querySelector('.diet-box') as HTMLElement).hidden = !attending;
+      (p.querySelector('.child-row') as HTMLElement).hidden = i === 0;
+    });
+    addBtn.hidden = list.length >= MAX;
+    addBtn.textContent = attending ? '+ Añadir acompañante' : '+ Añadir otra persona';
+    busBox.hidden = !attending;
+    document.getElementById('people-label')!.textContent = attending ? '¿Quiénes venís?' : '¿Quiénes no podéis venir?';
+    document.getElementById('people-help')!.hidden = !attending;
+  }
+
+  function setAttending(v: boolean) {
+    attending = v;
+    form.querySelectorAll<HTMLButtonElement>('.choice').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.attending === '1') === v)));
+    refresh();
+  }
+  form.querySelectorAll<HTMLButtonElement>('.choice').forEach((b) => b.addEventListener('click', () => setAttending(b.dataset.attending === '1')));
+  addBtn.addEventListener('click', () => addPerson().focus());
+
+  function clearError() { errorEl.hidden = true; }
+  function showError(msg: string) { errorEl.textContent = msg; errorEl.hidden = false; }
+
+  function collect() {
+    const guests: Guest[] = [...people.querySelectorAll<HTMLElement>('.person')].map((p) => ({
+      name: p.querySelector<HTMLInputElement>('.name')!.value.trim(),
+      is_child: p.querySelector<HTMLInputElement>('.child')!.checked,
+      diet: [...p.querySelectorAll<HTMLButtonElement>('.chip[aria-pressed="true"]')].map((c) => c.textContent!),
+      diet_other: p.querySelector<HTMLInputElement>('.other')!.value.trim() || null,
+    }));
+    return {
+      attending,
+      bus_out: (form.elements.namedItem('bus_out') as HTMLInputElement | null)?.checked ?? false,
+      bus_back: (form.elements.namedItem('bus_back') as HTMLInputElement | null)?.checked ?? false,
+      comment: (form.elements.namedItem('comment') as HTMLTextAreaElement).value.trim() || null,
+      guests,
+    };
+  }
+
+  function fill(r: any) {
+    people.replaceChildren();
+    setAttending(Boolean(r.attending));
+    for (const g of r.guests) {
+      addPerson({ name: g.name, is_child: Boolean(g.is_child), diet: g.diet ? g.diet.split(',') : [], diet_other: g.diet_other });
+    }
+    const out = form.elements.namedItem('bus_out') as HTMLInputElement | null;
+    const back = form.elements.namedItem('bus_back') as HTMLInputElement | null;
+    if (out) out.checked = Boolean(r.bus_out);
+    if (back) back.checked = Boolean(r.bus_back);
+    (form.elements.namedItem('comment') as HTMLTextAreaElement).value = r.comment ?? '';
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = collect();
+    const empty = data.guests.findIndex((g) => !g.name);
+    if (empty >= 0) {
+      showError(empty === 0 ? 'Escribe tu nombre para poder enviarlo.' : 'Falta el nombre de un acompañante (o quítalo con la ✕).');
+      people.querySelectorAll<HTMLInputElement>('.name')[empty].focus();
+      return;
+    }
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Enviando…';
+    try {
+      const res = await fetch('/api/rsvp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...data, token, source: phoneMode ? 'phone' : undefined }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error();
+      token = json.token;
+      if (adminMode) {
+        location.href = '/admin/invitados?ok=1';
+        return;
+      }
+      store.set(KEY, json.token);
+      showDone(data.attending, data.guests.length, json.updated);
+    } catch {
+      showError('No hemos podido guardar tu respuesta. Inténtalo de nuevo o llámanos.');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Enviar confirmación';
+    }
+  });
+
+  function showDone(yes: boolean, n: number, updated: boolean) {
+    form.hidden = true;
+    document.getElementById('already')!.hidden = true;
+    document.getElementById('done-title')!.textContent = yes ? (updated ? '¡Respuesta actualizada!' : '¡Qué ilusión!') : 'Gracias por avisarnos';
+    document.getElementById('done-text')!.textContent = yes
+      ? `Tenemos apuntad${n > 1 ? 'as ' + n + ' personas' : 'a tu plaza'}. ¡Nos vemos el 30 de abril!`
+      : 'Os echaremos de menos. Si cambian los planes, puedes cambiar tu respuesta cuando quieras.';
+    done.hidden = false;
+    done.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (yes && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const colors = ['#b08d57', '#6f7f5e', '#e8d5b0', '#ffffff'];
+      confetti({ particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 }, colors });
+      confetti({ particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 }, colors });
+    }
+  }
+
+  document.getElementById('edit-again')!.addEventListener('click', () => {
+    done.hidden = true;
+    form.hidden = false;
+    document.getElementById('already')!.hidden = false;
+    form.scrollIntoView({ behavior: 'smooth' });
+  });
+
+  // Si ya respondieron (o los novios están editando), cargamos la respuesta guardada.
+  async function init() {
+    if (token) {
+      try {
+        const res = await fetch(`/api/rsvp?token=${encodeURIComponent(token)}`);
+        if (res.ok) {
+          const { rsvp } = await res.json();
+          fill(rsvp);
+          if (!adminMode) document.getElementById('already')!.hidden = false;
+          return;
+        }
+      } catch {}
+      if (!adminMode) token = null; // el token ya no existe (p. ej. la borraron los novios)
+    }
+    addPerson({ name: adminMode ? '' : store.get('nombre') ?? '' });
+  }
+  init();
+</script>

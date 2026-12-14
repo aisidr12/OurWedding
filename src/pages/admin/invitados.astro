@@ -1,0 +1,192 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { isAdmin } from '../../lib/auth';
+import { deleteRsvp, listRsvps, summarize } from '../../lib/rsvp';
+
+const { env } = Astro.locals.runtime;
+if (!(await isAdmin(Astro.cookies, env))) return Astro.redirect('/admin/login?next=/admin/invitados', 303);
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const id = Number(form.get('id'));
+  if (form.get('action') === 'delete' && id) await deleteRsvp(env.DB, id);
+  return Astro.redirect('/admin/invitados', 303);
+}
+
+const rsvps = await listRsvps(env.DB);
+const s = summarize(rsvps);
+const saved = Astro.url.searchParams.has('ok');
+
+const fmtDate = (utc: string) =>
+  new Date(utc.replace(' ', 'T') + 'Z').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', timeZone: 'Europe/Madrid' });
+const dietText = (g: { diet: string | null; diet_other: string | null }) =>
+  [...(g.diet ? g.diet.split(',') : []), ...(g.diet_other ? [g.diet_other] : [])].join(', ');
+const bus = (r: { bus_out: number; bus_back: number }) =>
+  r.bus_out && r.bus_back ? 'Ida y vuelta' : r.bus_out ? 'Solo ida' : r.bus_back ? 'Solo vuelta' : '—';
+---
+
+<Layout title="Invitados · Panel de los novios" showFooter={false}>
+  <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-4xl">Panel de los novios</h1>
+        <div class="mt-2 flex gap-5 text-sm">
+          <a href="/admin" class="text-muted hover:text-sage-dark">Regalos</a>
+          <a href="/admin/musica" class="text-muted hover:text-sage-dark">Música</a>
+          <a href="/admin/invitados" class="border-b-2 border-gold pb-0.5">Invitados</a>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a href="/confirmar" target="_blank" class="btn-ghost">Ver formulario</a>
+        <a href="/admin/login?salir" class="btn-ghost">Salir</a>
+      </div>
+    </div>
+
+    {saved && <p class="mt-6 rounded-xl border border-sage/30 bg-sage/10 px-4 py-3 text-sm text-sage-dark">Respuesta guardada.</p>}
+
+    <!-- Totales -->
+    <div class="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div class="card p-5">
+        <p class="label">Vienen</p>
+        <p class="font-serif text-4xl">{s.attending}</p>
+        <p class="text-xs text-muted">{s.children} {s.children === 1 ? 'niño' : 'niños'}</p>
+      </div>
+      <div class="card p-5">
+        <p class="label">No vienen</p>
+        <p class="font-serif text-4xl">{s.notAttending}</p>
+        <p class="text-xs text-muted">{rsvps.length} {rsvps.length === 1 ? 'respuesta' : 'respuestas'} en total</p>
+      </div>
+      <div class="card p-5">
+        <p class="label">Autobús ida / vuelta</p>
+        <p class="font-serif text-4xl">{s.busOut} / {s.busBack}</p>
+        <p class="text-xs text-muted">plazas</p>
+      </div>
+      <div class="card p-5">
+        <p class="label">Con alergia o dieta</p>
+        <p class="font-serif text-4xl">{s.withDiet}</p>
+        <p class="text-xs text-muted">personas</p>
+      </div>
+    </div>
+
+    {
+      s.diets.length > 0 && (
+        <div class="card mt-3 p-5">
+          <p class="label">Para el catering</p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            {s.diets.map(([d, n]) => (
+              <span class="rounded-full border border-line bg-ivory px-3 py-1 text-sm">
+                {d} <span class="font-medium text-sage-dark">{n}</span>
+              </span>
+            ))}
+          </div>
+          {s.diets.some(([d]) => d === 'Otra') && <p class="mt-2 text-xs text-muted">«Otra» es texto libre: lo veis en la lista y en el Excel.</p>}
+        </div>
+      )
+    }
+
+    <!-- Lista -->
+    <div class="mt-8 flex flex-wrap items-center gap-2">
+      <input id="filter" type="search" class="input max-w-xs flex-1" placeholder="Buscar por nombre o alergia" />
+      <select id="show" class="input w-auto">
+        <option value="all">Todas</option>
+        <option value="yes">Vienen</option>
+        <option value="no">No vienen</option>
+        <option value="diet">Con alergia</option>
+      </select>
+      <div class="ml-auto flex flex-wrap gap-2">
+        <a href="/confirmar?telefono=1" class="btn-ghost">+ Añadir por teléfono</a>
+        <a href="/api/admin/invitados.csv" class="btn-primary">Descargar Excel (CSV)</a>
+      </div>
+    </div>
+
+    {
+      rsvps.length === 0 ? (
+        <div class="card mt-4 p-10 text-center text-muted">
+          <p class="font-serif text-2xl text-ink">Aún no hay respuestas</p>
+          <p class="mt-2 text-sm">Cuando los invitados confirmen en /confirmar, aparecerán aquí.</p>
+        </div>
+      ) : (
+        <div class="card mt-4 overflow-x-auto">
+          <table class="w-full min-w-[640px] text-left text-sm">
+            <thead class="border-b border-line text-xs tracking-wider text-muted uppercase">
+              <tr>
+                <th class="px-4 py-3 font-medium">Persona</th>
+                <th class="px-4 py-3 font-medium">Asiste</th>
+                <th class="px-4 py-3 font-medium">Alergias / dieta</th>
+                <th class="px-4 py-3 font-medium">Autobús</th>
+                <th class="px-4 py-3 font-medium"><span class="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            {rsvps.map((r) => {
+              const hasDiet = r.guests.some((g) => g.diet || g.diet_other);
+              const search = [...r.guests.map((g) => `${g.name} ${dietText(g)}`), r.comment ?? ''].join(' ').toLowerCase();
+              return (
+                <tbody class="group border-b border-line last:border-0" data-search={search} data-yes={r.attending ? '1' : '0'} data-diet={hasDiet ? '1' : '0'}>
+                  {r.guests.map((g, i) => (
+                    <tr>
+                      <td class:list={['px-4 py-2', i === 0 ? 'pt-3' : 'text-muted']}>
+                        {i > 0 && <span class="mr-1 text-line">↳</span>}
+                        {g.name}
+                        {g.is_child ? <span class="ml-1 rounded bg-gold/15 px-1.5 py-0.5 text-[11px] text-ink">niño</span> : null}
+                        {i === 0 && r.source === 'phone' && <span class="ml-1 rounded bg-ivory px-1.5 py-0.5 text-[11px] text-muted">teléfono</span>}
+                      </td>
+                      <td class:list={['px-4 py-2', r.attending ? 'text-sage-dark' : 'text-muted']}>{r.attending ? 'Sí' : 'No'}</td>
+                      <td class="px-4 py-2">{dietText(g) || <span class="text-line">—</span>}</td>
+                      <td class="px-4 py-2 text-muted">{r.attending ? bus(r) : '—'}</td>
+                      <td class="px-4 py-2 text-right whitespace-nowrap">
+                        {i === 0 && (
+                          <>
+                            <span class="mr-2 text-xs text-muted">{fmtDate(r.updated_at)}</span>
+                            <a href={`/confirmar?editar=${r.edit_token}`} class="text-sage-dark underline underline-offset-4">Editar</a>
+                            <form method="post" class="inline" data-confirm={`¿Borrar la respuesta de ${r.guests.map((x) => x.name).join(', ')}?`}>
+                              <input type="hidden" name="action" value="delete" />
+                              <input type="hidden" name="id" value={r.id} />
+                              <button class="ml-3 cursor-pointer text-muted hover:text-red-700">Borrar</button>
+                            </form>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {r.comment && (
+                    <tr>
+                      <td colspan="5" class="px-4 pb-3 text-xs text-muted italic">«{r.comment}»</td>
+                    </tr>
+                  )}
+                </tbody>
+              );
+            })}
+          </table>
+          <p id="no-match" hidden class="p-6 text-center text-sm text-muted">Nada coincide con la búsqueda.</p>
+        </div>
+      )
+    }
+  </div>
+</Layout>
+
+<script>
+  const filter = document.getElementById('filter') as HTMLInputElement;
+  const show = document.getElementById('show') as HTMLSelectElement;
+  const groups = [...document.querySelectorAll<HTMLElement>('tbody[data-search]')];
+  function apply() {
+    const q = filter.value.trim().toLowerCase();
+    let visible = 0;
+    for (const g of groups) {
+      const okText = !q || g.dataset.search!.includes(q);
+      const okShow =
+        show.value === 'all' || (show.value === 'yes' && g.dataset.yes === '1') || (show.value === 'no' && g.dataset.yes === '0') || (show.value === 'diet' && g.dataset.diet === '1');
+      g.hidden = !(okText && okShow);
+      if (!g.hidden) visible++;
+    }
+    const none = document.getElementById('no-match');
+    if (none) none.hidden = visible > 0 || groups.length === 0;
+  }
+  filter.addEventListener('input', apply);
+  show.addEventListener('change', apply);
+
+  document.querySelectorAll<HTMLFormElement>('form[data-confirm]').forEach((f) =>
+    f.addEventListener('submit', (e) => {
+      if (!confirm(f.dataset.confirm!)) e.preventDefault();
+    }),
+  );
+</script>

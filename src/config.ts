@@ -36,6 +36,8 @@ export const wedding = {
   },
   // Teléfonos para confirmar asistencia (se muestran como enlaces de llamada).
   rsvpPhones: ['655 127 994', '686 305 771'],
+  // Fecha límite que se muestra en el formulario de confirmación.
+  rsvpDeadline: '15 de marzo de 2027',
   music: {
     // Durante este intervalo la página de música entra en "modo fiesta" (peticiones en directo).
     partyStart: '2027-04-30T16:00:00+02:00',
