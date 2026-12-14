@@ -1,5 +1,5 @@
 -- Datos de ejemplo SOLO para probar en local (npm run db:seed:local)
-DELETE FROM reservations; DELETE FROM gifts; DELETE FROM sqlite_sequence;
+DELETE FROM reservations; DELETE FROM gifts; DELETE FROM songs; DELETE FROM playlist; DELETE FROM sqlite_sequence;
 
 INSERT INTO gifts (id, title, description, url, image_url, price_cents, store, quantity, category, sort) VALUES
 (1, 'Cafetera espresso', 'Para los cafés de cada mañana.', 'https://www.elcorteingles.es/', 'https://images.unsplash.com/photo-1570222094114-d054a817e56b?w=800&q=70', 24990, 'El Corte Inglés', 1, 'Cocina', 1),
@@ -20,3 +20,18 @@ INSERT INTO reservations (gift_id, name, message, quantity) VALUES
 (8, 'Compañeros de trabajo', 'Disfrutad del viaje', 3),
 (8, 'Abuela Rosa', NULL, 1),
 (10, 'Primos de Lima', 'Con mucho cariño desde Perú', 2);
+
+-- Música de ejemplo
+INSERT INTO songs (title, artist, artwork_url, link_url, source, dedupe_key, requested_by, votes, status, created_at) VALUES
+('Vivir Mi Vida', 'Marc Anthony', 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/f7/24/ce/f724ce48-4d0d-0cbc-3493-3d935142e5e6/886443947238.jpg/200x200bb.jpg', NULL, 'itunes', 'vivir mi vida|marc anthony', 'Tía Carmen', 14, 'pending', datetime('now', '-40 minutes')),
+('Dancing Queen', 'ABBA', 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/c5/3d/97/c53d978b-4433-743e-7a4b-e01942cd33ee/00602517784154.rgb.jpg/200x200bb.jpg', NULL, 'itunes', 'dancing queen|abba', 'Pablo', 9, 'pending', datetime('now', '-25 minutes')),
+('Tusa', 'KAROL G & Nicki Minaj', NULL, NULL, 'itunes', 'tusa|karol g nicki minaj', 'Lucía', 7, 'played', datetime('now', '-2 hours')),
+('Mi Gente', 'J Balvin & Willy William', 'https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/64/c1/30/64c1308e-c891-6492-12d2-292c73257047/17UM1IM08035.rgb.jpg/200x200bb.jpg', NULL, 'itunes', 'mi gente|j balvin willy william', 'Primos de Lima', 5, 'pending', datetime('now', '-10 minutes')),
+('Cumbia de la boda (versión del pueblo)', 'Grupo local', NULL, 'https://www.youtube.com/watch?v=kJQP7kiw5Fk', 'youtube', 'cumbia de la boda|grupo local', 'Abuela Rosa', 3, 'pending', datetime('now', '-5 minutes'));
+
+INSERT INTO playlist (kind, moment, title, artist) VALUES
+('must', 'Entrada a la ceremonia', 'Canon in D', 'Johann Pachelbel'),
+('must', 'Primer baile', 'Perfect', 'Ed Sheeran'),
+('must', 'Tarta', 'Sugar', 'Maroon 5'),
+('must', 'Fiesta', 'Suavemente', 'Elvis Crespo'),
+('avoid', NULL, 'La Macarena', 'Los del Río');

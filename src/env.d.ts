@@ -4,6 +4,7 @@
 interface Env {
   DB: D1Database;
   ADMIN_PASSWORD: string;
+  DJ_TOKEN: string;
 }
 
 type Runtime = import('@astrojs/cloudflare').Runtime<Env>;

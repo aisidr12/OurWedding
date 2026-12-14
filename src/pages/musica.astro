@@ -1,0 +1,300 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { wedding } from '../config';
+import { listSongs, isPartyTime } from '../lib/music';
+
+const { env } = Astro.locals.runtime;
+// ?fiesta=1 permite ver cómo queda el "modo fiesta" antes del día
+const party = isPartyTime() || Astro.url.searchParams.get('fiesta') === '1';
+const songs = await listSongs(env.DB);
+---
+
+<Layout title={`Música · ${wedding.couple}`}>
+  <header class="px-4 pt-14 pb-8 text-center sm:px-6">
+    <p class="text-xs tracking-[0.35em] text-gold uppercase">Música</p>
+    <h1 class="mt-3 text-4xl leading-tight sm:text-6xl">¿Qué quieres bailar?</h1>
+    <p class="mx-auto mt-4 max-w-xl leading-relaxed text-muted">
+      Sugiere las canciones que no pueden faltar en la fiesta. Si ya la ha pedido alguien, dale un corazón y el DJ sabrá que gusta.
+    </p>
+  </header>
+
+  <main class="mx-auto max-w-2xl px-4 sm:px-6" data-party={party ? '1' : '0'} id="music">
+    {
+      party ? (
+        <div class="mb-6 flex items-center gap-3 rounded-xl border border-sage/30 bg-sage/10 px-4 py-3 text-sm text-sage-dark">
+          <span class="relative flex size-2.5 shrink-0">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-sage opacity-60" />
+            <span class="relative inline-flex size-2.5 rounded-full bg-sage" />
+          </span>
+          ¡La fiesta está en marcha! El DJ ve tus peticiones en directo.
+        </div>
+      ) : (
+        <div class="mb-6 rounded-xl border border-line bg-paper px-4 py-3 text-sm text-muted">
+          ¿Tu canción solo está en YouTube? Pásanosla antes del {wedding.music.suggestBy} para que el DJ pueda conseguirla.
+        </div>
+      )
+    }
+
+    <!-- Buscador -->
+    <section class="card p-5">
+      <label class="block">
+        <span class="label">Busca una canción</span>
+        <div class="relative">
+          <svg class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <input id="q" type="search" autocomplete="off" placeholder="Título o artista" class="input py-2.5! pl-9!" />
+        </div>
+      </label>
+      <p id="search-msg" class="mt-2 hidden text-xs text-muted" aria-live="polite"></p>
+      <ul id="results" class="mt-2 divide-y divide-line"></ul>
+
+      <details id="manual" class="group mt-3 border-t border-line pt-3">
+        <summary class="cursor-pointer list-none text-sm text-sage-dark underline-offset-4 hover:underline">
+          ¿No la encuentras? Pega un enlace de YouTube o escríbela
+        </summary>
+        <form id="manual-form" class="mt-4 space-y-3">
+          <label class="block">
+            <span class="label">Enlace (YouTube, Spotify, SoundCloud…)</span>
+            <input name="link_url" type="url" inputmode="url" placeholder="https://youtu.be/…" class="input" />
+            <span id="link-msg" class="mt-1 block text-xs text-muted" aria-live="polite"></span>
+          </label>
+          <div id="link-preview" class="hidden items-center gap-3 rounded-lg bg-ivory p-2">
+            <img alt="" class="h-12 w-16 rounded object-cover" referrerpolicy="no-referrer" />
+            <span class="text-xs text-muted">Vista previa del enlace</span>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block">
+              <span class="label">Canción *</span>
+              <input name="title" required maxlength="150" class="input" />
+            </label>
+            <label class="block">
+              <span class="label">Artista</span>
+              <input name="artist" maxlength="150" class="input" />
+            </label>
+          </div>
+          <input type="hidden" name="artwork_url" />
+          <input type="hidden" name="source" value="manual" />
+          <button class="btn-primary w-full sm:w-auto">Sugerir canción</button>
+        </form>
+      </details>
+
+      <label class="mt-4 block border-t border-line pt-4">
+        <span class="label">Tu nombre (opcional)</span>
+        <input id="name" maxlength="60" autocomplete="name" placeholder="Para que los novios sepan quién la pidió" class="input" />
+      </label>
+    </section>
+
+    <!-- Lista -->
+    <section class="mt-10">
+      <div class="flex items-baseline justify-between">
+        <h2 class="text-3xl">Lo más pedido</h2>
+        <span id="count" class="text-sm text-muted"></span>
+      </div>
+      <ul id="songs" class="mt-4 space-y-2"></ul>
+      <p id="empty" class="hidden py-10 text-center font-serif text-xl text-muted italic">Sé el primero en sugerir una canción 🎶</p>
+      <p class="mt-6 text-center text-xs text-muted">Son sugerencias: el DJ tiene la última palabra.</p>
+    </section>
+
+    <div id="toast" role="status" class="pointer-events-none fixed inset-x-0 bottom-6 z-30 mx-auto w-fit max-w-[90vw] translate-y-4 rounded-full bg-ink px-5 py-2.5 text-sm text-white opacity-0 transition-all duration-300"></div>
+  </main>
+
+  <script id="initial" type="application/json" set:html={JSON.stringify(songs).replace(/</g, '\\u003c')} />
+</Layout>
+
+<script>
+  import confetti from 'canvas-confetti';
+
+  type Song = {
+    id: number; title: string; artist: string | null; artwork_url: string | null; link_url: string | null;
+    source: string; requested_by: string | null; votes: number; status: string;
+  };
+  type Candidate = { title: string; artist: string | null; artwork_url: string | null; link_url: string | null; source: string };
+
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const root = $('music');
+  const party = root.dataset.party === '1';
+  let songs: Song[] = JSON.parse($('initial').textContent || '[]');
+
+  // --- almacenamiento local seguro (nombre y votos de este móvil) ---
+  const store = {
+    get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} },
+  };
+  const voted = new Set<number>(JSON.parse(store.get('votos') || '[]'));
+  const saveVotes = () => store.set('votos', JSON.stringify([...voted]));
+  const nameInput = $<HTMLInputElement>('name');
+  nameInput.value = store.get('nombre') || '';
+  nameInput.addEventListener('change', () => store.set('nombre', nameInput.value.trim()));
+
+  // --- utilidades ---
+  const el = (tag: string, cls = '', text?: string) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const cover = (src: string | null, size = 'size-12') => {
+    if (src) {
+      const img = el('img', `${size} shrink-0 rounded-md object-cover bg-ivory`) as HTMLImageElement;
+      img.src = src; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+      return img;
+    }
+    return el('div', `${size} shrink-0 rounded-md bg-ivory flex items-center justify-center text-gold`, '♪');
+  };
+  let toastTimer = 0;
+  const toast = (msg: string) => {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.remove('opacity-0', 'translate-y-4');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => t.classList.add('opacity-0', 'translate-y-4'), 2600);
+  };
+  const celebrate = () =>
+    confetti({ particleCount: 40, spread: 70, startVelocity: 28, origin: { y: 0.85 }, scalar: 0.8,
+      colors: ['#b08d57', '#d9bf8c', '#6f7f5e', '#8b2232'], disableForReducedMotion: true });
+
+  // --- lista de canciones ---
+  function render() {
+    const list = $('songs');
+    list.replaceChildren();
+    $('empty').classList.toggle('hidden', songs.length > 0);
+    $('count').textContent = songs.length ? `${songs.length} ${songs.length === 1 ? 'canción' : 'canciones'}` : '';
+    for (const s of songs) {
+      const li = el('li', 'card flex items-center gap-3 p-3');
+      li.append(cover(s.artwork_url));
+      const info = el('div', 'min-w-0 flex-1');
+      const head = el('div', 'flex items-center gap-2');
+      head.append(el('p', 'truncate font-medium', s.title));
+      if (s.status === 'played') head.append(el('span', 'shrink-0 rounded-full bg-sage/15 px-2 py-0.5 text-[11px] text-sage-dark', 'Ya sonó ✓'));
+      const meta = [s.artist, s.requested_by && `pedida por ${s.requested_by}`].filter(Boolean).join(' · ');
+      info.append(head, el('p', 'truncate text-xs text-muted', meta));
+      li.append(info);
+      if (s.link_url && s.source !== 'itunes') {
+        const a = el('a', 'shrink-0 text-xs text-muted underline underline-offset-2', 'Escuchar') as HTMLAnchorElement;
+        a.href = s.link_url; a.target = '_blank'; a.rel = 'noopener';
+        li.append(a);
+      }
+      const has = voted.has(s.id);
+      const btn = el('button', `shrink-0 flex items-center gap-1 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+        has ? 'border-[#8b2232]/30 bg-[#8b2232]/10 text-[#8b2232]' : 'border-line text-muted hover:border-[#8b2232]/40 hover:text-[#8b2232]'}`);
+      btn.setAttribute('aria-label', has ? 'Ya has votado esta canción' : `Votar ${s.title}`);
+      btn.setAttribute('aria-pressed', String(has));
+      btn.append(el('span', '', has ? '♥' : '♡'), el('span', 'tabular-nums', String(s.votes)));
+      btn.addEventListener('click', () => vote(s));
+      li.append(btn);
+      list.append(li);
+    }
+  }
+
+  async function refresh() {
+    try {
+      const r = await fetch('/api/music/list');
+      songs = (await r.json()).songs;
+      render();
+    } catch {}
+  }
+
+  async function vote(s: Song) {
+    if (voted.has(s.id)) return toast('Ya le diste tu corazón a esta canción ♥');
+    voted.add(s.id); saveVotes();
+    s.votes++; render();
+    await fetch('/api/music/vote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: s.id }) });
+  }
+
+  async function suggest(c: Candidate) {
+    const r = await fetch('/api/music/suggest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...c, name: nameInput.value.trim() || null }),
+    });
+    if (!r.ok) return toast('No se pudo enviar. Inténtalo de nuevo.');
+    const { id, duplicate } = await r.json();
+    if (duplicate && voted.has(id)) toast('Esa canción ya estaba y ya tenía tu corazón ♥');
+    else if (duplicate) toast('¡Ya estaba en la lista! Le hemos sumado tu voto ♥');
+    else { toast('¡Canción sugerida! 🎶'); celebrate(); }
+    voted.add(id); saveVotes();
+    await refresh();
+  }
+
+  // --- buscador (iTunes) ---
+  const q = $<HTMLInputElement>('q');
+  const results = $('results');
+  const msg = $('search-msg');
+  let timer = 0, seq = 0;
+  q.addEventListener('input', () => {
+    clearTimeout(timer);
+    const term = q.value.trim();
+    if (term.length < 2) { results.replaceChildren(); msg.classList.add('hidden'); return; }
+    timer = window.setTimeout(() => search(term), 400);
+  });
+  async function search(term: string) {
+    const mine = ++seq;
+    msg.textContent = 'Buscando…'; msg.classList.remove('hidden');
+    let data: { results: Candidate[]; error?: string } = { results: [] };
+    try { data = await (await fetch(`/api/music/search?q=${encodeURIComponent(term)}`)).json(); } catch { data.error = 'x'; }
+    if (mine !== seq) return;
+    results.replaceChildren();
+    if (data.error) msg.textContent = 'El buscador no responde ahora mismo. Pega un enlace o escríbela abajo.';
+    else if (!data.results.length) msg.textContent = 'No la encontramos. Pega un enlace de YouTube o escríbela abajo.';
+    else msg.classList.add('hidden');
+    if (data.error || !data.results.length) ($('manual') as HTMLDetailsElement).open = true;
+    for (const c of data.results) {
+      const li = el('li', 'flex items-center gap-3 py-2.5');
+      li.append(cover(c.artwork_url, 'size-11'));
+      const info = el('div', 'min-w-0 flex-1');
+      info.append(el('p', 'truncate text-sm font-medium', c.title), el('p', 'truncate text-xs text-muted', c.artist ?? ''));
+      const b = el('button', 'btn-ghost shrink-0 px-3! py-1.5! text-xs!', '+ Sugerir');
+      b.addEventListener('click', async () => {
+        b.setAttribute('disabled', ''); b.textContent = '…';
+        await suggest(c);
+        b.textContent = '✓ Añadida';
+      });
+      li.append(info, b);
+      results.append(li);
+    }
+  }
+
+  // --- enlace o a mano ---
+  const form = $<HTMLFormElement>('manual-form');
+  const f = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  const linkMsg = $('link-msg');
+  const preview = $('link-preview');
+  async function loadLink() {
+    const link = f('link_url').value.trim();
+    preview.classList.add('hidden'); preview.classList.remove('flex');
+    if (!/^https?:\/\//i.test(link)) { f('source').value = 'manual'; return; }
+    linkMsg.textContent = 'Leyendo el enlace…';
+    try {
+      const p: Candidate = await (await fetch(`/api/music/preview?url=${encodeURIComponent(link)}`)).json();
+      f('source').value = p.source || 'link';
+      if (p.title) f('title').value = p.title;
+      if (p.artist) f('artist').value = p.artist;
+      f('artwork_url').value = p.artwork_url ?? '';
+      if (p.artwork_url) {
+        (preview.querySelector('img') as HTMLImageElement).src = p.artwork_url;
+        preview.classList.remove('hidden'); preview.classList.add('flex');
+      }
+      linkMsg.textContent = p.title ? 'Revisa el título y el artista antes de enviarla.' : 'No pudimos leer el título: escríbelo abajo.';
+    } catch {
+      linkMsg.textContent = 'No pudimos leer el enlace: escribe el título abajo.';
+    }
+  }
+  f('link_url').addEventListener('change', loadLink);
+  f('link_url').addEventListener('paste', () => setTimeout(loadLink, 0));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const link = f('link_url').value.trim();
+    await suggest({
+      title: f('title').value.trim(),
+      artist: f('artist').value.trim() || null,
+      artwork_url: f('artwork_url').value || null,
+      link_url: /^https?:\/\//i.test(link) ? link : null,
+      source: f('source').value,
+    });
+    form.reset(); linkMsg.textContent = '';
+    preview.classList.add('hidden'); preview.classList.remove('flex');
+  });
+
+  render();
+  // Durante la fiesta la lista se actualiza sola
+  if (party) setInterval(() => document.visibilityState === 'visible' && refresh(), 15_000);
+</script>

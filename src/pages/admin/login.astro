@@ -13,7 +13,10 @@ if (Astro.url.searchParams.has('salir')) {
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const ok = await login(Astro.cookies, env, String(form.get('password') ?? ''), Astro.url.protocol === 'https:');
-  if (ok) return Astro.redirect('/admin', 303);
+  if (ok) {
+    const next = Astro.url.searchParams.get('next') ?? '';
+    return Astro.redirect(/^\/admin(\/[a-z]+)?$/.test(next) ? next : '/admin', 303);
+  }
   error = true;
 }
 ---

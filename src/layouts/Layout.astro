@@ -30,11 +30,37 @@ const events = [
     />
   </head>
   <body class="min-h-screen">
+    {
+      showFooter && (
+        <nav class="sticky top-0 z-20 border-b border-line/70 bg-ivory/85 backdrop-blur" aria-label="Secciones">
+          <ul class="mx-auto flex max-w-5xl items-center justify-center gap-7 px-4 py-3 text-sm tracking-wide">
+            {[
+              { href: '/', label: 'Regalos' },
+              { href: '/musica', label: 'Música' },
+              { href: '#info', label: 'Info' },
+            ].map((l) => {
+              const active = l.href === Astro.url.pathname;
+              return (
+                <li>
+                  <a
+                    href={l.href}
+                    aria-current={active ? 'page' : undefined}
+                    class:list={['pb-1 transition-colors hover:text-sage-dark', active ? 'border-b-2 border-gold text-ink' : 'text-muted']}
+                  >
+                    {l.label}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      )
+    }
     <slot />
 
     {
       showFooter && (
-        <footer class="mt-24 border-t border-line bg-paper">
+        <footer id="info" class="mt-24 scroll-mt-12 border-t border-line bg-paper">
           <div class="mx-auto max-w-5xl px-4 py-14 text-center sm:px-6">
             <p class="font-serif text-3xl">{wedding.couple}</p>
             <p class="mt-1 text-sm uppercase tracking-[0.25em] text-gold">{wedding.dateLabel}</p>

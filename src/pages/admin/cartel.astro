@@ -1,0 +1,30 @@
+---
+import QRCode from 'qrcode';
+import Layout from '../../layouts/Layout.astro';
+import { wedding } from '../../config';
+import { isAdmin } from '../../lib/auth';
+
+const { env } = Astro.locals.runtime;
+if (!(await isAdmin(Astro.cookies, env))) return Astro.redirect('/admin/login?next=/admin/cartel', 303);
+
+const target = `${Astro.url.origin}/musica`;
+const qr = await QRCode.toString(target, { type: 'svg', margin: 0, color: { dark: '#2f2a24', light: '#0000' } });
+---
+
+<Layout title="Cartel de música" showFooter={false}>
+  <div class="mx-auto max-w-md px-4 py-8 print:py-0">
+    <div class="mb-6 flex justify-center gap-2 print:hidden">
+      <button onclick="window.print()" class="btn-primary">Imprimir cartel</button>
+      <a href="/admin/musica" class="btn-ghost">Volver</a>
+    </div>
+    <article class="relative isolate overflow-hidden rounded-3xl border border-line bg-paper px-10 py-12 text-center print:border-0">
+      <img src="/pareja.png" alt="" aria-hidden="true" class="absolute inset-0 -z-10 mx-auto h-full object-contain opacity-[0.08]" />
+      <p class="text-xs tracking-[0.35em] text-gold uppercase">{wedding.couple}</p>
+      <h1 class="mt-4 text-5xl leading-tight">¿Qué quieres bailar?</h1>
+      <p class="mt-3 text-muted">Escanea el código y pídeselo al DJ</p>
+      <div class="mx-auto mt-8 w-48 rounded-2xl bg-paper p-4 ring-1 ring-line" set:html={qr} />
+      <p class="mt-6 font-serif text-lg text-muted italic">Dale un ♥ a las canciones que más te gusten</p>
+      <p class="mt-6 text-xs text-muted">{target.replace(/^https?:\/\//, '')}</p>
+    </article>
+  </div>
+</Layout>

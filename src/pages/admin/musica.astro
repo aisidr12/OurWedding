@@ -1,0 +1,218 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { wedding } from '../../config';
+import { isAdmin } from '../../lib/auth';
+import { listPlaylist, listSongs, addPlaylistItem, deletePlaylistItem, deleteSong, setSongStatus } from '../../lib/music';
+
+const { env } = Astro.locals.runtime;
+if (!(await isAdmin(Astro.cookies, env))) return Astro.redirect('/admin/login?next=/admin/musica', 303);
+
+const str = (v: FormDataEntryValue | null, max = 150) => String(v ?? '').trim().slice(0, max) || null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = form.get('action');
+  const id = Number(form.get('id'));
+  if (action === 'add') {
+    const title = str(form.get('title'));
+    const link = str(form.get('link_url'), 500);
+    if (title) {
+      await addPlaylistItem(env.DB, {
+        kind: form.get('kind') === 'avoid' ? 'avoid' : 'must',
+        moment: form.get('kind') === 'avoid' ? null : str(form.get('moment')),
+        title,
+        artist: str(form.get('artist')),
+        link_url: link && /^https?:\/\//i.test(link) ? link : null,
+      });
+    }
+  } else if (action === 'delete-item' && id) {
+    await deletePlaylistItem(env.DB, id);
+  } else if (action === 'delete-song' && id) {
+    await deleteSong(env.DB, id);
+  } else if (action === 'toggle-song' && id) {
+    await setSongStatus(env.DB, id, form.get('status') === 'hidden' ? 'hidden' : 'pending');
+  }
+  return Astro.redirect('/admin/musica', 303);
+}
+
+const [playlist, songs] = await Promise.all([listPlaylist(env.DB), listSongs(env.DB, true)]);
+const must = playlist.filter((p) => p.kind === 'must');
+const avoid = playlist.filter((p) => p.kind === 'avoid');
+const djUrl = env.DJ_TOKEN ? `${Astro.url.origin}/dj?t=${encodeURIComponent(env.DJ_TOKEN)}` : null;
+---
+
+<Layout title="Música · Panel de los novios" showFooter={false}>
+  <div class="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-4xl">Panel de los novios</h1>
+        <div class="mt-2 flex gap-5 text-sm">
+          <a href="/admin" class="text-muted hover:text-sage-dark">Regalos</a>
+          <a href="/admin/musica" class="border-b-2 border-gold pb-0.5">Música</a>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a href="/musica" target="_blank" class="btn-ghost">Ver página de música</a>
+        <a href="/admin/cartel" target="_blank" class="btn-ghost">Cartel con QR</a>
+        <a href="/admin/login?salir" class="btn-ghost">Salir</a>
+      </div>
+    </div>
+
+    <!-- Enlace del DJ -->
+    <div class="card mt-8 flex flex-wrap items-center gap-3 p-5">
+      <div class="min-w-0 flex-1">
+        <p class="label">Enlace privado para el DJ</p>
+        {
+          djUrl ? (
+            <code id="dj-url" class="block truncate text-sm">{djUrl}</code>
+          ) : (
+            <p class="text-sm text-red-700">Falta configurar DJ_TOKEN.</p>
+          )
+        }
+        <p class="mt-1 text-xs text-muted">Pásaselo solo al DJ: con él ve las peticiones en directo y vuestra lista.</p>
+      </div>
+      {
+        djUrl && (
+          <div class="flex gap-2">
+            <button id="copy" class="btn-ghost">Copiar</button>
+            <a href={djUrl} target="_blank" class="btn-primary">Abrir cabina</a>
+          </div>
+        )
+      }
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[380px_1fr]">
+      <!-- Añadir a la lista de los novios -->
+      <form method="post" class="card h-fit p-6 lg:sticky lg:top-6">
+        <input type="hidden" name="action" value="add" />
+        <h2 class="text-2xl">Añadir a vuestra lista</h2>
+        <div class="mt-4 grid grid-cols-2 gap-2" role="radiogroup">
+          <label class="cursor-pointer rounded-lg border border-line p-3 text-center text-sm has-checked:border-sage has-checked:bg-sage/10 has-checked:text-sage-dark">
+            <input type="radio" name="kind" value="must" checked class="sr-only" /> Imprescindible
+          </label>
+          <label class="cursor-pointer rounded-lg border border-line p-3 text-center text-sm has-checked:border-[#8b2232] has-checked:bg-[#8b2232]/10 has-checked:text-[#8b2232]">
+            <input type="radio" name="kind" value="avoid" class="sr-only" /> No poner
+          </label>
+        </div>
+        <label class="mt-4 block" id="moment-field">
+          <span class="label">Momento</span>
+          <select name="moment" class="input">
+            {wedding.music.moments.map((m) => <option>{m}</option>)}
+          </select>
+        </label>
+        <label class="mt-4 block">
+          <span class="label">Canción *</span>
+          <input name="title" required class="input" />
+        </label>
+        <label class="mt-4 block">
+          <span class="label">Artista</span>
+          <input name="artist" class="input" />
+        </label>
+        <label class="mt-4 block">
+          <span class="label">Enlace (opcional)</span>
+          <input name="link_url" type="url" placeholder="https://youtu.be/…" class="input" />
+        </label>
+        <button class="btn-primary mt-6 w-full">Añadir</button>
+      </form>
+
+      <div class="space-y-8">
+        <section>
+          <h2 class="text-2xl">Imprescindibles</h2>
+          <ul class="mt-3 divide-y divide-line rounded-2xl border border-line bg-paper">
+            {must.length === 0 && <li class="p-4 text-sm text-muted">Añadid las canciones de los momentos clave: entrada, primer baile, tarta…</li>}
+            {
+              must.map((i) => (
+                <li class="flex items-center gap-3 px-4 py-3 text-sm">
+                  <span class="w-36 shrink-0 text-xs text-gold">{i.moment}</span>
+                  <span class="min-w-0 flex-1 truncate">
+                    <span class="font-medium">{i.title}</span>
+                    {i.artist && <span class="text-muted"> · {i.artist}</span>}
+                  </span>
+                  <form method="post">
+                    <input type="hidden" name="action" value="delete-item" />
+                    <input type="hidden" name="id" value={i.id} />
+                    <button class="cursor-pointer text-xs text-muted underline underline-offset-2 hover:text-red-700">Quitar</button>
+                  </form>
+                </li>
+              ))
+            }
+          </ul>
+        </section>
+
+        <section>
+          <h2 class="text-2xl text-[#8b2232]">No poner</h2>
+          <ul class="mt-3 divide-y divide-line rounded-2xl border border-line bg-paper">
+            {avoid.length === 0 && <li class="p-4 text-sm text-muted">Canciones que no queréis escuchar ese día.</li>}
+            {
+              avoid.map((i) => (
+                <li class="flex items-center gap-3 px-4 py-3 text-sm">
+                  <span class="min-w-0 flex-1 truncate">
+                    <span class="font-medium">{i.title}</span>
+                    {i.artist && <span class="text-muted"> · {i.artist}</span>}
+                  </span>
+                  <form method="post">
+                    <input type="hidden" name="action" value="delete-item" />
+                    <input type="hidden" name="id" value={i.id} />
+                    <button class="cursor-pointer text-xs text-muted underline underline-offset-2 hover:text-red-700">Quitar</button>
+                  </form>
+                </li>
+              ))
+            }
+          </ul>
+        </section>
+
+        <section>
+          <h2 class="text-2xl">Sugerencias de los invitados <span class="text-base text-muted">({songs.length})</span></h2>
+          <ul class="mt-3 divide-y divide-line rounded-2xl border border-line bg-paper">
+            {songs.length === 0 && <li class="p-4 text-sm text-muted">Aún no hay sugerencias.</li>}
+            {
+              songs.map((s) => (
+                <li class:list={['flex items-center gap-3 px-4 py-3 text-sm', s.status === 'hidden' && 'opacity-50']}>
+                  <span class="w-10 shrink-0 text-center text-[#8b2232] tabular-nums">♥ {s.votes}</span>
+                  <span class="min-w-0 flex-1">
+                    <span class="font-medium">{s.title}</span>
+                    {s.artist && <span class="text-muted"> · {s.artist}</span>}
+                    <span class="block text-xs text-muted">
+                      {[s.requested_by, s.status === 'played' && 'ya sonó', s.status === 'hidden' && 'oculta'].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                  <form method="post">
+                    <input type="hidden" name="action" value="toggle-song" />
+                    <input type="hidden" name="id" value={s.id} />
+                    <input type="hidden" name="status" value={s.status === 'hidden' ? 'pending' : 'hidden'} />
+                    <button class="cursor-pointer text-xs text-muted underline underline-offset-2 hover:text-sage-dark">
+                      {s.status === 'hidden' ? 'Mostrar' : 'Ocultar'}
+                    </button>
+                  </form>
+                  <form method="post" onsubmit="return confirm('¿Borrar esta sugerencia?')">
+                    <input type="hidden" name="action" value="delete-song" />
+                    <input type="hidden" name="id" value={s.id} />
+                    <button class="cursor-pointer text-xs text-muted underline underline-offset-2 hover:text-red-700">Borrar</button>
+                  </form>
+                </li>
+              ))
+            }
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+</Layout>
+
+<script>
+  document.getElementById('copy')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget as HTMLButtonElement;
+    try {
+      await navigator.clipboard.writeText(document.getElementById('dj-url')!.textContent!.trim());
+      b.textContent = '¡Copiado!';
+    } catch {
+      b.textContent = 'Cópialo a mano';
+    }
+    setTimeout(() => (b.textContent = 'Copiar'), 2000);
+  });
+  // El momento solo aplica a los imprescindibles
+  const moment = document.getElementById('moment-field')!;
+  document.querySelectorAll<HTMLInputElement>('input[name=kind]').forEach((r) =>
+    r.addEventListener('change', () => (moment.hidden = r.value === 'avoid' && r.checked)),
+  );
+</script>

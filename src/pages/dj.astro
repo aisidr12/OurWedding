@@ -1,0 +1,203 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { wedding } from '../config';
+import { listPlaylist, listSongs, spotifySearch, youtubeSearch } from '../lib/music';
+
+const { env } = Astro.locals.runtime;
+const token = Astro.url.searchParams.get('t');
+const allowed = !!env.DJ_TOKEN && token === env.DJ_TOKEN;
+if (!allowed) return new Response('Enlace no válido', { status: 401 });
+
+const [playlist, songs] = await Promise.all([listPlaylist(env.DB), listSongs(env.DB, true)]);
+const must = playlist.filter((p) => p.kind === 'must');
+const avoid = playlist.filter((p) => p.kind === 'avoid');
+const byMoment = Map.groupBy(must, (p) => p.moment || 'Otros');
+---
+
+<Layout title={`Cabina del DJ · ${wedding.couple}`} showFooter={false}>
+  <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6" id="dj" data-token={token}>
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p class="text-xs tracking-[0.3em] text-gold uppercase">{wedding.couple} · {wedding.dateLabel}</p>
+        <h1 class="mt-1 text-4xl">Cabina del DJ</h1>
+      </div>
+      <div class="flex flex-wrap gap-2 print:hidden">
+        <button id="csv" class="btn-ghost">Descargar Excel (CSV)</button>
+        <button onclick="window.print()" class="btn-ghost">Imprimir</button>
+      </div>
+    </div>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[1fr_340px]">
+      <!-- Peticiones -->
+      <section>
+        <div class="flex items-center justify-between">
+          <h2 class="text-2xl">Peticiones de los invitados</h2>
+          <span class="flex items-center gap-2 text-xs text-sage-dark print:hidden">
+            <span class="relative flex size-2">
+              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-sage opacity-60"></span>
+              <span class="relative inline-flex size-2 rounded-full bg-sage"></span>
+            </span>
+            En directo
+          </span>
+        </div>
+        <p class="mt-1 text-sm text-muted print:hidden">Ordenadas por votos. Se actualiza sola cada 10 segundos.</p>
+
+        <h3 class="mt-5 text-xs tracking-wider text-muted uppercase">Pendientes</h3>
+        <ul id="pending" class="mt-2 divide-y divide-line rounded-2xl border border-line bg-paper"></ul>
+        <h3 class="mt-6 text-xs tracking-wider text-muted uppercase">Ya sonaron</h3>
+        <ul id="played" class="mt-2 divide-y divide-line rounded-2xl border border-line bg-paper"></ul>
+        <details class="mt-6 print:hidden">
+          <summary class="cursor-pointer text-xs tracking-wider text-muted uppercase">Ocultas</summary>
+          <ul id="hidden" class="mt-2 divide-y divide-line rounded-2xl border border-line bg-paper"></ul>
+        </details>
+      </section>
+
+      <!-- Lista de los novios -->
+      <aside class="space-y-6">
+        <div class="card p-5">
+          <h2 class="text-2xl">Imprescindibles</h2>
+          {must.length === 0 && <p class="mt-2 text-sm text-muted">Los novios aún no han añadido canciones.</p>}
+          {
+            [...byMoment].map(([moment, items]) => (
+              <div class="mt-4">
+                <p class="label">{moment}</p>
+                <ul class="space-y-1.5">
+                  {items.map((i) => (
+                    <li class="text-sm">
+                      <span class="font-medium">{i.title}</span>
+                      {i.artist && <span class="text-muted"> · {i.artist}</span>}
+                      <span class="ml-1 text-xs whitespace-nowrap print:hidden">
+                        <a href={i.link_url ?? spotifySearch(i)} target="_blank" rel="noopener" class="text-sage-dark underline underline-offset-2">
+                          {i.link_url ? 'Enlace' : 'Spotify'}
+                        </a>
+                        {' · '}
+                        <a href={youtubeSearch(i)} target="_blank" rel="noopener" class="text-sage-dark underline underline-offset-2">
+                          YouTube
+                        </a>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          }
+        </div>
+
+        <div class="card border-[#8b2232]/25 p-5">
+          <h2 class="text-2xl text-[#8b2232]">No poner</h2>
+          {avoid.length === 0 && <p class="mt-2 text-sm text-muted">Sin restricciones.</p>}
+          <ul class="mt-3 space-y-1.5">
+            {
+              avoid.map((i) => (
+                <li class="text-sm">
+                  <span class="font-medium">{i.title}</span>
+                  {i.artist && <span class="text-muted"> · {i.artist}</span>}
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script id="initial" type="application/json" set:html={JSON.stringify({ songs, playlist }).replace(/</g, '\\u003c')} />
+</Layout>
+
+<script>
+  type Song = { id: number; title: string; artist: string | null; artwork_url: string | null; link_url: string | null;
+    source: string; requested_by: string | null; votes: number; status: 'pending' | 'played' | 'hidden'; created_at: string };
+  type Item = { kind: string; moment: string | null; title: string; artist: string | null; link_url: string | null };
+
+  const root = document.getElementById('dj')!;
+  const token = root.dataset.token!;
+  const initial = JSON.parse(document.getElementById('initial')!.textContent || '{}');
+  let songs: Song[] = initial.songs;
+  const playlist: Item[] = initial.playlist;
+
+  const el = (tag: string, cls = '', text?: string) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const link = (href: string, text: string) => {
+    const a = el('a', 'text-sage-dark underline underline-offset-2', text) as HTMLAnchorElement;
+    a.href = href; a.target = '_blank'; a.rel = 'noopener';
+    return a;
+  };
+  const q = (s: Song) => encodeURIComponent(`${s.title} ${s.artist ?? ''}`.trim());
+  const ago = (iso: string) => {
+    const min = Math.round((Date.now() - Date.parse(iso.replace(' ', 'T') + 'Z')) / 60000);
+    if (min < 1) return 'ahora';
+    if (min < 60) return `hace ${min} min`;
+    const h = Math.round(min / 60);
+    return h < 24 ? `hace ${h} h` : `hace ${Math.round(h / 24)} d`;
+  };
+
+  function row(s: Song) {
+    const li = el('li', 'flex flex-wrap items-center gap-3 px-4 py-3');
+    const votes = el('div', 'flex w-10 shrink-0 flex-col items-center text-[#8b2232]');
+    votes.append(el('span', 'text-lg leading-none', '♥'), el('span', 'text-sm font-medium tabular-nums', String(s.votes)));
+    const info = el('div', 'min-w-0 flex-1');
+    const title = el('p', 'font-medium', s.title);
+    if (s.artist) title.append(el('span', 'font-normal text-muted', ` · ${s.artist}`));
+    const meta = el('p', 'mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted');
+    meta.append(el('span', '', [s.requested_by, ago(s.created_at)].filter(Boolean).join(' · ')));
+    const links = el('span', 'print:hidden');
+    if (s.link_url && s.source !== 'itunes') links.append(link(s.link_url, s.source === 'youtube' ? 'Abrir en YouTube' : 'Abrir enlace'), ' · ');
+    links.append(link(`https://open.spotify.com/search/${q(s)}`, 'Spotify'), ' · ', link(`https://www.youtube.com/results?search_query=${q(s)}`, 'YouTube'));
+    meta.append(links);
+    info.append(title, meta);
+    const actions = el('div', 'flex gap-2 print:hidden');
+    const btn = (label: string, status: Song['status'], primary = false) => {
+      const b = el('button', primary ? 'btn-primary px-3! py-1.5! text-xs!' : 'btn-ghost px-3! py-1.5! text-xs!', label);
+      b.addEventListener('click', () => setStatus(s, status));
+      return b;
+    };
+    if (s.status === 'pending') actions.append(btn('Sonada ✓', 'played', true), btn('Ocultar', 'hidden'));
+    else actions.append(btn('Devolver a pendientes', 'pending'));
+    li.append(votes, info, actions);
+    return li;
+  }
+
+  function render() {
+    for (const status of ['pending', 'played', 'hidden'] as const) {
+      const ul = document.getElementById(status)!;
+      const list = songs.filter((s) => s.status === status);
+      ul.replaceChildren(...list.map(row));
+      if (!list.length) ul.append(el('li', 'px-4 py-6 text-center text-sm text-muted', status === 'pending' ? 'No hay peticiones pendientes.' : '—'));
+    }
+  }
+
+  async function refresh() {
+    try {
+      const r = await fetch(`/api/dj/songs?t=${encodeURIComponent(token)}`);
+      if (r.ok) { songs = (await r.json()).songs; render(); }
+    } catch {}
+  }
+
+  async function setStatus(s: Song, status: Song['status']) {
+    s.status = status; render();
+    await fetch('/api/dj/songs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: token, id: s.id, status }) });
+    refresh();
+  }
+
+  // Exportar a CSV (se abre en Excel o Google Sheets)
+  document.getElementById('csv')!.addEventListener('click', () => {
+    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [['Tipo', 'Momento', 'Canción', 'Artista', 'Votos', 'Estado', 'Pedida por', 'Enlace']];
+    for (const i of playlist) rows.push([i.kind === 'must' ? 'Imprescindible' : 'No poner', i.moment ?? '', i.title, i.artist ?? '', '', '', '', i.link_url ?? '']);
+    for (const s of songs.filter((s) => s.status !== 'hidden'))
+      rows.push(['Petición', '', s.title, s.artist ?? '', String(s.votes), s.status === 'played' ? 'Sonada' : 'Pendiente', s.requested_by ?? '', s.link_url ?? '']);
+    const csv = '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'musica-boda.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  render();
+  setInterval(() => document.visibilityState === 'visible' && refresh(), 10_000);
+</script>

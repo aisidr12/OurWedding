@@ -11,18 +11,20 @@
     "db:migrate:remote": "wrangler d1 migrations apply boda-db --remote",
     "deploy": "astro build && wrangler deploy",
     "db:seed:local": "wrangler d1 execute boda-db --local --file seeds/ejemplo.sql",
-    "db:reset:local": "wrangler d1 execute boda-db --local --command \"DELETE FROM reservations; DELETE FROM gifts; DELETE FROM sqlite_sequence;\""
+    "db:reset:local": "wrangler d1 execute boda-db --local --command \"DELETE FROM reservations; DELETE FROM gifts; DELETE FROM songs; DELETE FROM playlist; DELETE FROM sqlite_sequence;\""
   },
   "dependencies": {
     "@astrojs/cloudflare": "^12.6.13",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^5.18.2",
     "canvas-confetti": "^1.9.3",
+    "qrcode": "^1.5.4",
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",
     "@types/canvas-confetti": "^1.9.0",
+    "@types/qrcode": "^1.5.5",
     "wrangler": "^4.172.1"
   }
 }

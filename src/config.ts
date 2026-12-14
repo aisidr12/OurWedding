@@ -36,6 +36,14 @@ export const wedding = {
   },
   // Teléfonos para confirmar asistencia (se muestran como enlaces de llamada).
   rsvpPhones: ['655 127 994', '686 305 771'],
+  music: {
+    // Durante este intervalo la página de música entra en "modo fiesta" (peticiones en directo).
+    partyStart: '2027-04-30T16:00:00+02:00',
+    partyEnd: '2027-05-01T07:00:00+02:00',
+    // Fecha recomendada para sugerir canciones raras (solo en YouTube, etc.)
+    suggestBy: '23 de abril',
+    moments: ['Entrada a la ceremonia', 'Salida de la ceremonia', 'Cóctel', 'Entrada al banquete', 'Primer baile', 'Tarta', 'Fiesta', 'Última canción'],
+  },
   // Se muestra a los invitados al reservar: dónde enviar o entregar el regalo.
   shippingNote: 'Puedes enviarlo directamente a nuestra casa o traerlo el día de la boda.',
 };

@@ -60,7 +60,11 @@ const fmtDate = (s: string) =>
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-4xl">Panel de los novios</h1>
-        <p class="mt-1 text-sm text-muted">
+        <div class="mt-2 flex gap-5 text-sm">
+          <a href="/admin" class="border-b-2 border-gold pb-0.5">Regalos</a>
+          <a href="/admin/musica" class="text-muted hover:text-sage-dark">Música</a>
+        </div>
+        <p class="mt-2 text-sm text-muted">
           {gifts.length} regalos · {reservedUnits} de {totalUnits} unidades reservadas · {reservations.length} reservas
         </p>
       </div>
