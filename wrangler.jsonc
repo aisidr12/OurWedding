@@ -9,7 +9,7 @@
       "binding": "DB",
       "database_name": "boda-db",
       // Se sustituye por el id real al crear la base en Cloudflare (npx wrangler d1 create boda-db)
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "24d74ef9-8053-4b8f-a97e-87ceba6e9b77",
       "migrations_dir": "migrations"
     }
   ]
